@@ -3,16 +3,21 @@ import '../core/utils/content_validator.dart';
 import '../models/vocabulary_item_model.dart';
 import '../services/firestore_service.dart';
 import '../services/sample_data_service.dart';
+import 'mock_data_repository.dart';
 
 /// Repository interface for vocabulary cards and learning items.
 abstract class VocabularyRepository {
   /// Retrieves all vocabulary items with optional maximum difficulty ceiling.
-  Future<List<VocabularyItemModel>> getVocabularyItems({int? maxDifficulty});
+  Future<List<VocabularyItemModel>> getVocabularyItems({
+    int? maxDifficulty,
+    bool? isArabic,
+  });
 
   /// Retrieves vocabulary items for a specific learning category.
   Future<List<VocabularyItemModel>> getVocabularyForCategory(
     String categoryId, {
     int? maxDifficulty,
+    bool? isArabic,
   });
 
   /// Retrieves an individual vocabulary card by unique item identifier.
@@ -28,14 +33,28 @@ abstract class VocabularyRepository {
 /// Base implementation of [VocabularyRepository] communicating with Cloud Firestore.
 class BaseVocabularyRepository implements VocabularyRepository {
   final FirestoreService _firestoreService;
-  final List<VocabularyItemModel> _inMemoryItems =
-      List.from(SampleDataService.sampleVocabulary);
+  final List<VocabularyItemModel> _inMemoryItems = [
+    ...SampleDataService.sampleVocabulary,
+    ...MockDataRepository.englishLetters,
+  ];
 
   BaseVocabularyRepository({FirestoreService? firestoreService})
       : _firestoreService = firestoreService ?? FirestoreService();
 
+  bool _matchesLetterLanguage(VocabularyItemModel item, bool? isArabic) {
+    if (item.categoryId.toLowerCase() != 'letters' || isArabic == null) {
+      return true;
+    }
+    return isArabic
+        ? !MockDataRepository.isEnglishLetterId(item.id)
+        : MockDataRepository.isEnglishLetterId(item.id);
+  }
+
   @override
-  Future<List<VocabularyItemModel>> getVocabularyItems({int? maxDifficulty}) async {
+  Future<List<VocabularyItemModel>> getVocabularyItems({
+    int? maxDifficulty,
+    bool? isArabic,
+  }) async {
     try {
       final snapshot = await _firestoreService.getCollection(
         FirebaseCollections.vocabularyItems,
@@ -43,18 +62,23 @@ class BaseVocabularyRepository implements VocabularyRepository {
       if (snapshot.docs.isNotEmpty) {
         final items = snapshot.docs
             .map((doc) => VocabularyItemModel.fromMap(doc.data(), id: doc.id))
+            .where((i) => _matchesLetterLanguage(i, isArabic))
             .toList();
         final validItems = ContentValidator.filterValidItems(items);
-        if (maxDifficulty != null) {
-          return validItems.where((i) => i.difficultyLevel <= maxDifficulty).toList();
+        if (validItems.isNotEmpty) {
+          if (maxDifficulty != null) {
+            return validItems.where((i) => i.difficultyLevel <= maxDifficulty).toList();
+          }
+          return validItems;
         }
-        return validItems;
       }
     } catch (_) {
       // Offline fallback
     }
 
-    final validFallback = ContentValidator.filterValidItems(_inMemoryItems);
+    final validFallback = ContentValidator.filterValidItems(_inMemoryItems)
+        .where((i) => _matchesLetterLanguage(i, isArabic))
+        .toList();
     if (maxDifficulty != null) {
       return validFallback.where((i) => i.difficultyLevel <= maxDifficulty).toList();
     }
@@ -65,10 +89,14 @@ class BaseVocabularyRepository implements VocabularyRepository {
   Future<List<VocabularyItemModel>> getVocabularyForCategory(
     String categoryId, {
     int? maxDifficulty,
+    bool? isArabic,
   }) async {
     final searchIds = (categoryId == 'colors' || categoryId == 'colours')
         ? ['colours', 'colors']
         : [categoryId];
+    // Preserve backward compatibility for legacy callers that pass isArabic == null on 'letters'
+    final effectiveLetterIsArabic =
+        categoryId == 'letters' ? (isArabic ?? true) : isArabic;
 
     try {
       // Query Firestore collection
@@ -78,7 +106,9 @@ class BaseVocabularyRepository implements VocabularyRepository {
       if (snapshot.docs.isNotEmpty) {
         final allItems = snapshot.docs
             .map((doc) => VocabularyItemModel.fromMap(doc.data(), id: doc.id))
-            .where((i) => searchIds.contains(i.categoryId))
+            .where((i) =>
+                searchIds.contains(i.categoryId) &&
+                _matchesLetterLanguage(i, effectiveLetterIsArabic))
             .toList();
 
         final valid = ContentValidator.filterValidItems(allItems);
@@ -94,7 +124,9 @@ class BaseVocabularyRepository implements VocabularyRepository {
     }
 
     final items = _inMemoryItems
-        .where((i) => searchIds.contains(i.categoryId))
+        .where((i) =>
+            searchIds.contains(i.categoryId) &&
+            _matchesLetterLanguage(i, effectiveLetterIsArabic))
         .toList();
     final validItems = ContentValidator.filterValidItems(items);
     if (maxDifficulty != null) {

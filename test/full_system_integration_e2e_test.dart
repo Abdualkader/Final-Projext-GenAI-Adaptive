@@ -292,10 +292,12 @@ class E2EInMemoryQuizRepository implements QuizRepository {
     int count = 5,
     int? maxDifficulty,
     bool shuffle = true,
+    bool? isArabic,
   }) async {
     final vocabItems = await _vocabRepo.getVocabularyForCategory(
       categoryId,
       maxDifficulty: maxDifficulty,
+      isArabic: isArabic,
     );
 
     if (vocabItems.isEmpty) return [];
@@ -636,27 +638,26 @@ void main() {
       await tester.tap(find.text('Start Quiz 🎯'));
       await tester.pumpAndSettle();
 
-      // Step 10: Answer Quiz Question with 3 image choices
+      // Step 10: Answer all 5 shuffled Quiz Questions with 3 image choices each
       expect(find.byType(QuizScreen), findsOneWidget);
-      expect(find.text('Cat'), findsOneWidget);
-      expect(find.text('Dog'), findsOneWidget);
-      expect(find.text('Fish'), findsOneWidget);
+      for (int qIdx = 0; qIdx < 5; qIdx++) {
+        expect(find.text('${qIdx + 1} / 5'), findsOneWidget);
+        final choiceCards = find.byWidgetPredicate(
+          (w) => w.runtimeType.toString() == 'QuizChoiceCard',
+        );
+        expect(choiceCards, findsNWidgets(3));
+        await tester.tap(choiceCards.first);
+        await tester.pumpAndSettle();
 
-      // Select correct answer (Dog for "Where is the dog?")
-      await tester.tap(find.text('Dog'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Great job! 🌟'), findsOneWidget);
-
-      // Step 11: Complete Quiz & View Results Summary
-      final forwardBtn = find.byIcon(Icons.arrow_forward_rounded);
-      expect(forwardBtn, findsOneWidget);
-      await tester.tap(forwardBtn);
-      await tester.pumpAndSettle();
+        final forwardBtn = find.byTooltip('Next Question');
+        expect(forwardBtn, findsOneWidget);
+        await tester.tap(forwardBtn);
+        await tester.pumpAndSettle();
+      }
 
       // Step 12: Quiz Results & Adaptive Difficulty Trigger
       expect(find.text('Quiz Complete! 🌟'), findsOneWidget);
-      expect(find.textContaining('You got 1 out of 1 right!'), findsOneWidget);
+      expect(find.textContaining('out of 5 right!'), findsOneWidget);
 
       // Drain audio chime timer and unmount widget tree cleanly
       await tester.pump(const Duration(seconds: 1));

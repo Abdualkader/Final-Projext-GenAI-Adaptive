@@ -29,10 +29,12 @@ const VOCABULARY_DOMAIN = {
   animals: [
     { id: "cat", labelEn: "Cat", labelAr: "قطة", difficulty: 1 },
     { id: "dog", labelEn: "Dog", labelAr: "كلب", difficulty: 1 },
+    { id: "rabbit", labelEn: "Rabbit", labelAr: "أرنب", difficulty: 1 },
     { id: "bird", labelEn: "Bird", labelAr: "عصفور", difficulty: 1 },
     { id: "cow", labelEn: "Cow", labelAr: "بقرة", difficulty: 2 },
     { id: "lion", labelEn: "Lion", labelAr: "أسد", difficulty: 2 },
-    { id: "elephant", labelEn: "Elephant", labelAr: "فيل", difficulty: 3 }
+    { id: "elephant", labelEn: "Elephant", labelAr: "فيل", difficulty: 3 },
+    { id: "fish", labelEn: "Fish", labelAr: "سمكة", difficulty: 1 }
   ],
   colors: [
     { id: "red", labelEn: "Red", labelAr: "أحمر", difficulty: 1 },
@@ -40,7 +42,11 @@ const VOCABULARY_DOMAIN = {
     { id: "green", labelEn: "Green", labelAr: "أخضر", difficulty: 1 },
     { id: "yellow", labelEn: "Yellow", labelAr: "أصفر", difficulty: 2 },
     { id: "orange", labelEn: "Orange", labelAr: "برتقالي", difficulty: 2 },
-    { id: "purple", labelEn: "Purple", labelAr: "بنفسجي", difficulty: 3 }
+    { id: "purple", labelEn: "Purple", labelAr: "بنفسجي", difficulty: 3 },
+    { id: "pink", labelEn: "Pink", labelAr: "وردي", difficulty: 2 },
+    { id: "brown", labelEn: "Brown", labelAr: "بني", difficulty: 2 },
+    { id: "black", labelEn: "Black", labelAr: "أسود", difficulty: 1 },
+    { id: "white", labelEn: "White", labelAr: "أبيض", difficulty: 1 }
   ],
   numbers: [
     { id: "one", labelEn: "One", labelAr: "واحد", difficulty: 1 },
@@ -248,8 +254,9 @@ exports.generateAdaptiveExercise = onCall(async (request) => {
   const data = request.data || {};
 
   // Task 14: Privacy Sanitization - Strictly discard any personal information
-  const categoryId = ["animals", "colors", "numbers", "letters"].includes(data.categoryId)
-    ? data.categoryId
+  const rawCategory = data.categoryId === "colours" ? "colors" : data.categoryId;
+  const categoryId = ["animals", "colors", "numbers", "letters"].includes(rawCategory)
+    ? rawCategory
     : "animals";
 
   // Task 8: Difficulty Boundaries - 1 (Easy), 2 (Medium), 3 (Hard)
@@ -452,8 +459,9 @@ exports.generateAdaptiveQuiz = exports.generateAdaptiveExercise;
  */
 exports.generateAdaptiveMatchingGame = onCall(async (request) => {
   const data = request.data || {};
-  const categoryId = ["animals", "colors", "numbers", "letters"].includes(data.categoryId)
-    ? data.categoryId
+  const rawCategory = data.categoryId === "colours" ? "colors" : data.categoryId;
+  const categoryId = ["animals", "colors", "numbers", "letters"].includes(rawCategory)
+    ? rawCategory
     : "animals";
 
   let difficultyLevel = parseInt(data.difficultyLevel, 10);

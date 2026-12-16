@@ -147,7 +147,7 @@ class QuizChoiceCard extends StatelessWidget {
 
   Color _resolveAccentColor() {
     final id = choice.id.toLowerCase();
-    if (_isLetter(id)) {
+    if (MockDataRepository.isLetterId(id)) {
       return _getLetterColor(id);
     }
     final numberColor = _getNumberColor(id);
@@ -166,8 +166,8 @@ class QuizChoiceCard extends StatelessWidget {
       return _renderImage(explicitUrl, () => _buildFallbackVisual(choice, color, id));
     }
 
-    // 2. Letters and Numbers without explicit image: show Arabic calligraphy badge or number digit badge
-    if (_isLetter(id) || _getNumberDigit(id) != null) {
+    // 2. Letters and Numbers without explicit image: show letter glyph badge or number digit badge
+    if (MockDataRepository.isLetterId(id) || _getNumberDigit(id) != null) {
       return _buildFallbackVisual(choice, color, id);
     }
 
@@ -193,14 +193,22 @@ class QuizChoiceCard extends StatelessWidget {
         ),
       );
     } else if (path.startsWith('assets/')) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(AppDimensions.radiusM),
-        child: Image.asset(
-          path,
-          width: 92,
-          height: 92,
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) => onFallback(),
+      return Container(
+        width: 92,
+        height: 92,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppDimensions.radiusM + 1),
+          border: Border.all(color: AppColors.borderLight, width: 1.5),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(AppDimensions.radiusM),
+          child: Image.asset(
+            path,
+            width: 92,
+            height: 92,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stackTrace) => onFallback(),
+          ),
         ),
       );
     }
@@ -208,9 +216,9 @@ class QuizChoiceCard extends StatelessWidget {
   }
 
   Widget _buildFallbackVisual(QuizChoice choice, Color color, String id) {
-    // 1. Letters: render large colorful calligraphy badge
-    if (_isLetter(id)) {
-      final glyph = _getArabicLetterGlyph(id, choice.labelAr);
+    // 1. Letters: render large colorful letter badge (Arabic or English)
+    if (MockDataRepository.isLetterId(id)) {
+      final glyph = MockDataRepository.getLetterGlyph(id, fallback: choice.labelAr);
       return Container(
         width: 76,
         height: 76,
@@ -276,29 +284,6 @@ class QuizChoiceCard extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  static bool _isLetter(String id) {
-    const letters = {
-      'alif', 'alef', 'baa', 'taa', 'thaa', 'jeem', 'haa', 'khaa',
-      'daal', 'thaal', 'raa', 'zaay', 'seen', 'sheen', 'saad', 'daad',
-      'ttaa', 'zhaa', 'ayn', 'ghayn', 'faa', 'qaaf', 'kaaf', 'laam',
-      'meem', 'noon', 'hhaa', 'waaw', 'yaa',
-    };
-    return letters.contains(id.toLowerCase());
-  }
-
-  static String _getArabicLetterGlyph(String id, String labelAr) {
-    const glyphMap = {
-      'alif': 'أ', 'alef': 'أ', 'baa': 'ب', 'taa': 'ت', 'thaa': 'ث',
-      'jeem': 'ج', 'haa': 'ح', 'khaa': 'خ', 'daal': 'د', 'thaal': 'ذ',
-      'raa': 'ر', 'zaay': 'ز', 'seen': 'س', 'sheen': 'ش', 'saad': 'ص',
-      'daad': 'ض', 'ttaa': 'ط', 'zhaa': 'ظ', 'ayn': 'ع', 'ghayn': 'غ',
-      'faa': 'ف', 'qaaf': 'ق', 'kaaf': 'ك', 'laam': 'ل', 'meem': 'م',
-      'noon': 'ن', 'hhaa': 'هـ', 'waaw': 'و', 'yaa': 'ي',
-    };
-    return glyphMap[id.toLowerCase()] ??
-        (labelAr.isNotEmpty ? labelAr.substring(0, 1) : '🔤');
   }
 
   static Color _getLetterColor(String id) {

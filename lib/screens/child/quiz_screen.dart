@@ -97,6 +97,9 @@ class _QuizScreenState extends State<QuizScreen> {
   AdaptiveEvaluationResult? _adaptiveResult;
   final List<QuizResultModel> _results = [];
 
+  bool _hasInitialized = false;
+  bool? _loadedIsArabic;
+
   @override
   void initState() {
     super.initState();
@@ -106,24 +109,79 @@ class _QuizScreenState extends State<QuizScreen> {
     _audioService = widget.audioService ?? AudioService();
     _aiAdaptiveService = widget.aiAdaptiveService ?? BaseAiAdaptiveService();
     _sessionId = 'quiz_session_${DateTime.now().millisecondsSinceEpoch}';
+  }
 
-    if (widget.useAi && (widget.questions == null || widget.questions!.isEmpty)) {
-      _isLoadingAi = true;
-      _loadAiQuestions();
-    } else {
-      _initializeQuestions();
-      if (widget.enableTimer) {
-        _startTimer();
+  Future<void> _loadShuffledRepositoryQuestions() async {
+    try {
+      final auth = Provider.of<AuthProvider?>(context, listen: false);
+      final effectiveDiff = widget.maxDifficulty ?? auth?.selectedChild?.currentDifficultyLevel;
+      final isAr = AppLocalizations.of(context).isArabic;
+      _loadedIsArabic = isAr;
+      final list = await _quizRepository.getQuizQuestionsForCategory(
+        _activeCategoryId,
+        count: widget.questionCount,
+        maxDifficulty: effectiveDiff,
+        shuffle: true,
+        isArabic: isAr,
+      );
+
+      if (mounted) {
+        setState(() {
+          _questions = list.isNotEmpty
+              ? list
+              : MockDataRepository.getQuizQuestionsForCategory(
+                  _activeCategoryId,
+                  count: widget.questionCount,
+                  shuffle: true,
+                  isArabic: isAr,
+                );
+          _currentIndex = 0;
+          _question = _questions[_currentIndex];
+          _questionStartTime = DateTime.now();
+          _remainingSeconds = widget.questionTimeoutDuration.inSeconds;
+          _isLoadingAi = false;
+        });
+
+        _sessionRepository.createSession(
+          LearningSessionModel(
+            sessionId: _sessionId,
+            childId: _getEffectiveChildId(),
+            categoryId: _activeCategoryId,
+            startTime: DateTime.now(),
+            itemsPresented: _questions.map((q) => q.correctChoiceId).toList(),
+            score: 0.0,
+          ),
+        );
+
+        if (widget.enableTimer) {
+          _startTimer();
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        _initializeQuestions();
+        setState(() {
+          _isLoadingAi = false;
+        });
+        if (widget.enableTimer) {
+          _startTimer();
+        }
       }
     }
   }
 
   Future<void> _loadAiQuestions() async {
     try {
+      final auth = Provider.of<AuthProvider?>(context, listen: false);
+      final effectiveDiff = widget.maxDifficulty ?? auth?.selectedChild?.currentDifficultyLevel ?? 1;
+      final isAr = AppLocalizations.of(context).isArabic;
+      _loadedIsArabic = isAr;
+      final prefLang = isAr ? 'ar' : 'en';
+
       final aiList = await _aiAdaptiveService.generateAdaptiveQuizSession(
         categoryId: _activeCategoryId,
-        difficultyLevel: widget.maxDifficulty ?? 1,
-        preferredLanguage: 'ar',
+        difficultyLevel: effectiveDiff,
+        preferredLanguage: prefLang,
         count: widget.questionCount,
       );
 
@@ -134,6 +192,8 @@ class _QuizScreenState extends State<QuizScreen> {
               : MockDataRepository.getQuizQuestionsForCategory(
                   _activeCategoryId,
                   count: widget.questionCount,
+                  shuffle: true,
+                  isArabic: isAr,
                 );
           _currentIndex = 0;
           _question = _questions[_currentIndex];
@@ -185,8 +245,12 @@ class _QuizScreenState extends State<QuizScreen> {
         _questions = List.from(widget.questions!);
       }
     } else {
-      final defaultQuestion =
-          MockDataRepository.getQuizQuestionForCategory(_activeCategoryId);
+      final isAr = AppLocalizations.of(context).isArabic;
+      _loadedIsArabic = isAr;
+      final defaultQuestion = MockDataRepository.getQuizQuestionForCategory(
+        _activeCategoryId,
+        isArabic: isAr,
+      );
       if (widget.shuffle) {
         final shuffledChoices = List<QuizChoice>.from(defaultQuestion.choices)
           ..shuffle();
@@ -229,30 +293,37 @@ class _QuizScreenState extends State<QuizScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final isAr = AppLocalizations.of(context).isArabic;
     final args = ModalRoute.of(context)?.settings.arguments;
-    if (args is String && args != _activeCategoryId) {
-      setState(() {
+    final routeChanged = args is String && args != _activeCategoryId;
+    final langChanged = _hasInitialized &&
+        _loadedIsArabic != isAr &&
+        (_activeCategoryId == 'letters' || _activeCategoryId == 'all') &&
+        (widget.questions == null || widget.questions!.isEmpty);
+
+    if (!_hasInitialized || routeChanged || langChanged) {
+      if (routeChanged) {
         _activeCategoryId = args;
-        final categoryQuestions =
-            MockDataRepository.getQuizQuestionsForCategory(_activeCategoryId);
-        if (widget.shuffle) {
-          _questions = categoryQuestions.map((q) {
-            final shuffled = List<QuizChoice>.from(q.choices)..shuffle();
-            return q.copyWith(choices: shuffled);
-          }).toList();
-        } else {
-          _questions = categoryQuestions;
+      }
+      _hasInitialized = true;
+      _loadedIsArabic = isAr;
+      _selectedChoiceId = null;
+      _isTimedOut = false;
+      _isCompleted = false;
+      if (widget.useAi && (widget.questions == null || widget.questions!.isEmpty)) {
+        _isLoadingAi = true;
+        _loadAiQuestions();
+      } else if (widget.shuffle && (widget.questions == null || widget.questions!.isEmpty)) {
+        _isLoadingAi = true;
+        _loadShuffledRepositoryQuestions();
+      } else {
+        _initializeQuestions();
+        if (mounted) {
+          setState(() {});
         }
-        _currentIndex = 0;
-        _question = _questions[_currentIndex];
-        _questionStartTime = DateTime.now();
-        _remainingSeconds = widget.questionTimeoutDuration.inSeconds;
-        _selectedChoiceId = null;
-        _isTimedOut = false;
-        _isCompleted = false;
-      });
-      if (widget.enableTimer) {
-        _startTimer();
+        if (widget.enableTimer) {
+          _startTimer();
+        }
       }
     }
   }
@@ -437,9 +508,7 @@ class _QuizScreenState extends State<QuizScreen> {
     );
 
     final auth = Provider.of<AuthProvider?>(context, listen: false);
-    final effectiveChildId = (widget.childId == 'child_adam_001' && auth?.selectedChild != null)
-        ? auth!.selectedChild!.childId
-        : widget.childId;
+    final effectiveChildId = _getEffectiveChildId();
     final effectiveDifficulty = widget.maxDifficulty ?? auth?.selectedChild?.currentDifficultyLevel ?? 1;
 
     // Week 12: Trigger adaptive difficulty adjustment
@@ -466,6 +535,28 @@ class _QuizScreenState extends State<QuizScreen> {
   }
 
   void _restartQuiz() {
+    _timer?.cancel();
+    _sessionId = 'quiz_session_${DateTime.now().millisecondsSinceEpoch}';
+    _results.clear();
+    _adaptiveResult = null;
+
+    if (widget.questions == null && (widget.useAi || widget.shuffle)) {
+      setState(() {
+        _currentIndex = 0;
+        _score = 0;
+        _isCompleted = false;
+        _selectedChoiceId = null;
+        _isTimedOut = false;
+        _isLoadingAi = true;
+      });
+      if (widget.useAi) {
+        _loadAiQuestions();
+      } else {
+        _loadShuffledRepositoryQuestions();
+      }
+      return;
+    }
+
     setState(() {
       _currentIndex = 0;
       _score = 0;

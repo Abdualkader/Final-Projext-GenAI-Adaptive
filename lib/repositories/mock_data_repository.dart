@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../core/constants/app_colors.dart';
 import '../models/category_model.dart';
@@ -53,10 +54,81 @@ class MockDataRepository {
     ];
   }
 
-  static List<VocabularyItemModel> getVocabularyForCategory(String categoryId) {
+  static const Set<String> _arabicLetterIds = {
+    'alif', 'alef', 'baa', 'taa', 'thaa', 'jeem', 'haa', 'khaa',
+    'daal', 'thaal', 'raa', 'zaay', 'seen', 'sheen', 'saad', 'daad',
+    'ttaa', 'zhaa', 'ayn', 'ghayn', 'faa', 'qaaf', 'kaaf', 'laam',
+    'meem', 'noon', 'hhaa', 'waaw', 'yaa',
+  };
+
+  static const Map<String, String> _arabicLetterGlyphs = {
+    'alif': 'أ', 'alef': 'أ', 'baa': 'ب', 'taa': 'ت', 'thaa': 'ث',
+    'jeem': 'ج', 'haa': 'ح', 'khaa': 'خ', 'daal': 'د', 'thaal': 'ذ',
+    'raa': 'ر', 'zaay': 'ز', 'seen': 'س', 'sheen': 'ش', 'saad': 'ص',
+    'daad': 'ض', 'ttaa': 'ط', 'zhaa': 'ظ', 'ayn': 'ع', 'ghayn': 'غ',
+    'faa': 'ف', 'qaaf': 'ق', 'kaaf': 'ك', 'laam': 'ل', 'meem': 'م',
+    'noon': 'ن', 'hhaa': 'هـ', 'waaw': 'و', 'yaa': 'ي',
+  };
+
+  static bool isEnglishLetterId(String id) {
+    final lower = id.toLowerCase();
+    return lower.length == 4 &&
+        lower.startsWith('en_') &&
+        lower.codeUnitAt(3) >= 97 &&
+        lower.codeUnitAt(3) <= 122;
+  }
+
+  static bool isArabicLetterId(String id) =>
+      _arabicLetterIds.contains(id.toLowerCase());
+
+  static bool isLetterId(String id) =>
+      isEnglishLetterId(id) || isArabicLetterId(id);
+
+  static String getLetterGlyph(String id, {String fallback = ''}) {
+    final lower = id.toLowerCase();
+    if (isEnglishLetterId(lower)) {
+      return lower.substring(3).toUpperCase();
+    }
+    return _arabicLetterGlyphs[lower] ??
+        (fallback.isNotEmpty ? fallback.substring(0, 1) : '🔤');
+  }
+
+  static const List<VocabularyItemModel> englishLetters = [
+    VocabularyItemModel(id: 'en_a', categoryId: 'letters', wordEn: 'Letter A', wordAr: 'حرف A', transliteration: 'A', imagePath: 'badge://en_a', audioPathEn: '/vocabulary/audio/en/letter_a.mp3', audioPathAr: '/vocabulary/audio/en/letter_a.mp3', difficultyLevel: 1),
+    VocabularyItemModel(id: 'en_b', categoryId: 'letters', wordEn: 'Letter B', wordAr: 'حرف B', transliteration: 'B', imagePath: 'badge://en_b', audioPathEn: '/vocabulary/audio/en/letter_b.mp3', audioPathAr: '/vocabulary/audio/en/letter_b.mp3', difficultyLevel: 1),
+    VocabularyItemModel(id: 'en_c', categoryId: 'letters', wordEn: 'Letter C', wordAr: 'حرف C', transliteration: 'C', imagePath: 'badge://en_c', audioPathEn: '/vocabulary/audio/en/letter_c.mp3', audioPathAr: '/vocabulary/audio/en/letter_c.mp3', difficultyLevel: 1),
+    VocabularyItemModel(id: 'en_d', categoryId: 'letters', wordEn: 'Letter D', wordAr: 'حرف D', transliteration: 'D', imagePath: 'badge://en_d', audioPathEn: '/vocabulary/audio/en/letter_d.mp3', audioPathAr: '/vocabulary/audio/en/letter_d.mp3', difficultyLevel: 1),
+    VocabularyItemModel(id: 'en_e', categoryId: 'letters', wordEn: 'Letter E', wordAr: 'حرف E', transliteration: 'E', imagePath: 'badge://en_e', audioPathEn: '/vocabulary/audio/en/letter_e.mp3', audioPathAr: '/vocabulary/audio/en/letter_e.mp3', difficultyLevel: 1),
+    VocabularyItemModel(id: 'en_f', categoryId: 'letters', wordEn: 'Letter F', wordAr: 'حرف F', transliteration: 'F', imagePath: 'badge://en_f', audioPathEn: '/vocabulary/audio/en/letter_f.mp3', audioPathAr: '/vocabulary/audio/en/letter_f.mp3', difficultyLevel: 1),
+    VocabularyItemModel(id: 'en_g', categoryId: 'letters', wordEn: 'Letter G', wordAr: 'حرف G', transliteration: 'G', imagePath: 'badge://en_g', audioPathEn: '/vocabulary/audio/en/letter_g.mp3', audioPathAr: '/vocabulary/audio/en/letter_g.mp3', difficultyLevel: 1),
+    VocabularyItemModel(id: 'en_h', categoryId: 'letters', wordEn: 'Letter H', wordAr: 'حرف H', transliteration: 'H', imagePath: 'badge://en_h', audioPathEn: '/vocabulary/audio/en/letter_h.mp3', audioPathAr: '/vocabulary/audio/en/letter_h.mp3', difficultyLevel: 1),
+    VocabularyItemModel(id: 'en_i', categoryId: 'letters', wordEn: 'Letter I', wordAr: 'حرف I', transliteration: 'I', imagePath: 'badge://en_i', audioPathEn: '/vocabulary/audio/en/letter_i.mp3', audioPathAr: '/vocabulary/audio/en/letter_i.mp3', difficultyLevel: 1),
+    VocabularyItemModel(id: 'en_j', categoryId: 'letters', wordEn: 'Letter J', wordAr: 'حرف J', transliteration: 'J', imagePath: 'badge://en_j', audioPathEn: '/vocabulary/audio/en/letter_j.mp3', audioPathAr: '/vocabulary/audio/en/letter_j.mp3', difficultyLevel: 1),
+    VocabularyItemModel(id: 'en_k', categoryId: 'letters', wordEn: 'Letter K', wordAr: 'حرف K', transliteration: 'K', imagePath: 'badge://en_k', audioPathEn: '/vocabulary/audio/en/letter_k.mp3', audioPathAr: '/vocabulary/audio/en/letter_k.mp3', difficultyLevel: 2),
+    VocabularyItemModel(id: 'en_l', categoryId: 'letters', wordEn: 'Letter L', wordAr: 'حرف L', transliteration: 'L', imagePath: 'badge://en_l', audioPathEn: '/vocabulary/audio/en/letter_l.mp3', audioPathAr: '/vocabulary/audio/en/letter_l.mp3', difficultyLevel: 2),
+    VocabularyItemModel(id: 'en_m', categoryId: 'letters', wordEn: 'Letter M', wordAr: 'حرف M', transliteration: 'M', imagePath: 'badge://en_m', audioPathEn: '/vocabulary/audio/en/letter_m.mp3', audioPathAr: '/vocabulary/audio/en/letter_m.mp3', difficultyLevel: 2),
+    VocabularyItemModel(id: 'en_n', categoryId: 'letters', wordEn: 'Letter N', wordAr: 'حرف N', transliteration: 'N', imagePath: 'badge://en_n', audioPathEn: '/vocabulary/audio/en/letter_n.mp3', audioPathAr: '/vocabulary/audio/en/letter_n.mp3', difficultyLevel: 2),
+    VocabularyItemModel(id: 'en_o', categoryId: 'letters', wordEn: 'Letter O', wordAr: 'حرف O', transliteration: 'O', imagePath: 'badge://en_o', audioPathEn: '/vocabulary/audio/en/letter_o.mp3', audioPathAr: '/vocabulary/audio/en/letter_o.mp3', difficultyLevel: 2),
+    VocabularyItemModel(id: 'en_p', categoryId: 'letters', wordEn: 'Letter P', wordAr: 'حرف P', transliteration: 'P', imagePath: 'badge://en_p', audioPathEn: '/vocabulary/audio/en/letter_p.mp3', audioPathAr: '/vocabulary/audio/en/letter_p.mp3', difficultyLevel: 2),
+    VocabularyItemModel(id: 'en_q', categoryId: 'letters', wordEn: 'Letter Q', wordAr: 'حرف Q', transliteration: 'Q', imagePath: 'badge://en_q', audioPathEn: '/vocabulary/audio/en/letter_q.mp3', audioPathAr: '/vocabulary/audio/en/letter_q.mp3', difficultyLevel: 2),
+    VocabularyItemModel(id: 'en_r', categoryId: 'letters', wordEn: 'Letter R', wordAr: 'حرف R', transliteration: 'R', imagePath: 'badge://en_r', audioPathEn: '/vocabulary/audio/en/letter_r.mp3', audioPathAr: '/vocabulary/audio/en/letter_r.mp3', difficultyLevel: 2),
+    VocabularyItemModel(id: 'en_s', categoryId: 'letters', wordEn: 'Letter S', wordAr: 'حرف S', transliteration: 'S', imagePath: 'badge://en_s', audioPathEn: '/vocabulary/audio/en/letter_s.mp3', audioPathAr: '/vocabulary/audio/en/letter_s.mp3', difficultyLevel: 2),
+    VocabularyItemModel(id: 'en_t', categoryId: 'letters', wordEn: 'Letter T', wordAr: 'حرف T', transliteration: 'T', imagePath: 'badge://en_t', audioPathEn: '/vocabulary/audio/en/letter_t.mp3', audioPathAr: '/vocabulary/audio/en/letter_t.mp3', difficultyLevel: 3),
+    VocabularyItemModel(id: 'en_u', categoryId: 'letters', wordEn: 'Letter U', wordAr: 'حرف U', transliteration: 'U', imagePath: 'badge://en_u', audioPathEn: '/vocabulary/audio/en/letter_u.mp3', audioPathAr: '/vocabulary/audio/en/letter_u.mp3', difficultyLevel: 3),
+    VocabularyItemModel(id: 'en_v', categoryId: 'letters', wordEn: 'Letter V', wordAr: 'حرف V', transliteration: 'V', imagePath: 'badge://en_v', audioPathEn: '/vocabulary/audio/en/letter_v.mp3', audioPathAr: '/vocabulary/audio/en/letter_v.mp3', difficultyLevel: 3),
+    VocabularyItemModel(id: 'en_w', categoryId: 'letters', wordEn: 'Letter W', wordAr: 'حرف W', transliteration: 'W', imagePath: 'badge://en_w', audioPathEn: '/vocabulary/audio/en/letter_w.mp3', audioPathAr: '/vocabulary/audio/en/letter_w.mp3', difficultyLevel: 3),
+    VocabularyItemModel(id: 'en_x', categoryId: 'letters', wordEn: 'Letter X', wordAr: 'حرف X', transliteration: 'X', imagePath: 'badge://en_x', audioPathEn: '/vocabulary/audio/en/letter_x.mp3', audioPathAr: '/vocabulary/audio/en/letter_x.mp3', difficultyLevel: 3),
+    VocabularyItemModel(id: 'en_y', categoryId: 'letters', wordEn: 'Letter Y', wordAr: 'حرف Y', transliteration: 'Y', imagePath: 'badge://en_y', audioPathEn: '/vocabulary/audio/en/letter_y.mp3', audioPathAr: '/vocabulary/audio/en/letter_y.mp3', difficultyLevel: 3),
+    VocabularyItemModel(id: 'en_z', categoryId: 'letters', wordEn: 'Letter Z', wordAr: 'حرف Z', transliteration: 'Z', imagePath: 'badge://en_z', audioPathEn: '/vocabulary/audio/en/letter_z.mp3', audioPathAr: '/vocabulary/audio/en/letter_z.mp3', difficultyLevel: 3),
+  ];
+
+  static List<VocabularyItemModel> getVocabularyForCategory(
+    String categoryId, {
+    bool? isArabic,
+  }) {
     if (categoryId == 'all' || categoryId == 'mixed') {
       return [
-        ...getVocabularyForCategory('letters'),
+        ...getVocabularyForCategory('letters', isArabic: isArabic),
         ...getVocabularyForCategory('numbers'),
         ...getVocabularyForCategory('colours'),
         ...getVocabularyForCategory('animals'),
@@ -130,6 +202,50 @@ class MockDataRepository {
             audioPathEn: '/vocabulary/audio/en/purple.mp3',
             audioPathAr: '/vocabulary/audio/ar/purple.mp3',
             difficultyLevel: 3,
+          ),
+          VocabularyItemModel(
+            id: 'pink',
+            categoryId: 'colours',
+            wordEn: 'Pink',
+            wordAr: 'وَرْدِي',
+            transliteration: 'Wardi',
+            imagePath: 'assets/images/color_pink.jpg',
+            audioPathEn: '/vocabulary/audio/en/pink.mp3',
+            audioPathAr: '/vocabulary/audio/ar/pink.mp3',
+            difficultyLevel: 2,
+          ),
+          VocabularyItemModel(
+            id: 'brown',
+            categoryId: 'colours',
+            wordEn: 'Brown',
+            wordAr: 'بُنِّي',
+            transliteration: 'Bunni',
+            imagePath: 'assets/images/color_brown.jpg',
+            audioPathEn: '/vocabulary/audio/en/brown.mp3',
+            audioPathAr: '/vocabulary/audio/ar/brown.mp3',
+            difficultyLevel: 2,
+          ),
+          VocabularyItemModel(
+            id: 'black',
+            categoryId: 'colours',
+            wordEn: 'Black',
+            wordAr: 'أَسْوَد',
+            transliteration: 'Aswad',
+            imagePath: 'assets/images/color_black.jpg',
+            audioPathEn: '/vocabulary/audio/en/black.mp3',
+            audioPathAr: '/vocabulary/audio/ar/black.mp3',
+            difficultyLevel: 1,
+          ),
+          VocabularyItemModel(
+            id: 'white',
+            categoryId: 'colours',
+            wordEn: 'White',
+            wordAr: 'أَبْيَض',
+            transliteration: 'Abyad',
+            imagePath: 'assets/images/color_white.jpg',
+            audioPathEn: '/vocabulary/audio/en/white.mp3',
+            audioPathAr: '/vocabulary/audio/ar/white.mp3',
+            difficultyLevel: 1,
           ),
         ];
       case 'numbers':
@@ -246,6 +362,9 @@ class MockDataRepository {
           ),
         ];
       case 'letters':
+        if (isArabic == false) {
+          return englishLetters;
+        }
         return const [
           VocabularyItemModel(
             id: 'alif',
@@ -651,17 +770,78 @@ class MockDataRepository {
     }
   }
 
-  static QuizQuestionModel getQuizQuestionForCategory(String categoryId) {
-    return getQuizQuestionsForCategory(categoryId).first;
+  static QuizQuestionModel getQuizQuestionForCategory(
+    String categoryId, {
+    bool? isArabic,
+  }) {
+    return getQuizQuestionsForCategory(categoryId, isArabic: isArabic).first;
   }
 
-  /// Full 5-question multi-item quiz banks for all learning domains.
-  static List<QuizQuestionModel> getQuizQuestionsForCategory(String categoryId, {int count = 5}) {
+  /// Full multi-item quiz banks for all learning domains.
+  /// When [shuffle] is true, builds varied questions from the full category pool with randomized choices.
+  static List<QuizQuestionModel> getQuizQuestionsForCategory(
+    String categoryId, {
+    int count = 5,
+    bool shuffle = false,
+    bool? isArabic,
+  }) {
     final cat = (categoryId == 'colors' || categoryId == 'colours') ? 'colours' : categoryId;
+
+    if (shuffle) {
+      final random = Random();
+      final pool = List<VocabularyItemModel>.from(
+        getVocabularyForCategory(cat, isArabic: isArabic),
+      );
+      pool.shuffle(random);
+      final targets = pool.take(count).toList();
+      final result = <QuizQuestionModel>[];
+
+      for (final target in targets) {
+        final sameCatDistractors = pool.where((i) => i.id != target.id).toList()..shuffle(random);
+        final distractors = sameCatDistractors.take(2).toList();
+        if (distractors.length < 2) {
+          final allOther = getVocabularyForCategory('all', isArabic: isArabic)
+              .where((i) => i.id != target.id && !distractors.any((d) => d.id == i.id))
+              .toList()
+            ..shuffle(random);
+          distractors.addAll(allOther.take(2 - distractors.length));
+        }
+
+        final choices = [
+          _quizChoiceFromVocab(target),
+          _quizChoiceFromVocab(distractors[0]),
+          _quizChoiceFromVocab(distractors[1]),
+        ]..shuffle(random);
+
+        final lower = target.wordEn.toLowerCase();
+        final promptEn = (lower.startsWith('letter ') || lower.startsWith('number '))
+            ? 'Where is ${target.wordEn}?'
+            : (target.categoryId == 'colours'
+                ? 'Which one is ${target.wordEn}?'
+                : 'Where is the ${target.wordEn.toLowerCase()}?');
+        final promptAr = target.categoryId == 'colours'
+            ? 'أين اللون ال${target.wordAr}؟'
+            : 'أين ${target.wordAr}؟';
+
+        result.add(
+          QuizQuestionModel(
+            id: 'quiz_${target.categoryId}_${target.id}',
+            promptEn: promptEn,
+            promptAr: promptAr,
+            correctChoiceId: target.id,
+            choices: choices,
+            categoryId: target.categoryId,
+            difficultyLevel: target.difficultyLevel,
+            targetItem: target,
+          ),
+        );
+      }
+      return result;
+    }
 
     if (cat == 'all' || cat == 'mixed') {
       final combined = [
-        ...getQuizQuestionsForCategory('letters', count: 5),
+        ...getQuizQuestionsForCategory('letters', count: 5, isArabic: isArabic),
         ...getQuizQuestionsForCategory('numbers', count: 5),
         ...getQuizQuestionsForCategory('colours', count: 5),
         ...getQuizQuestionsForCategory('animals', count: 5),
@@ -994,6 +1174,26 @@ class MockDataRepository {
         break;
 
       case 'letters':
+        if (isArabic == false) {
+          questions = [
+            for (int i = 0; i < 5; i++)
+              QuizQuestionModel(
+                id: 'quiz_letter_${englishLetters[i].id}',
+                promptEn: 'Where is ${englishLetters[i].wordEn}?',
+                promptAr: 'أين ${englishLetters[i].wordAr}؟',
+                correctChoiceId: englishLetters[i].id,
+                choices: [
+                  _quizChoiceFromVocab(englishLetters[i]),
+                  _quizChoiceFromVocab(englishLetters[(i + 1) % englishLetters.length]),
+                  _quizChoiceFromVocab(englishLetters[(i + 2) % englishLetters.length]),
+                ],
+                categoryId: 'letters',
+                difficultyLevel: englishLetters[i].difficultyLevel,
+                targetItem: englishLetters[i],
+              ),
+          ];
+          break;
+        }
         questions = const [
           QuizQuestionModel(
             id: 'quiz_letter_alif',
@@ -1421,6 +1621,10 @@ class MockDataRepository {
       case 'yellow': return 'assets/images/color_yellow.jpg';
       case 'orange': return 'assets/images/color_orange.jpg';
       case 'purple': return 'assets/images/color_purple.jpg';
+      case 'pink': return 'assets/images/color_pink.jpg';
+      case 'brown': return 'assets/images/color_brown.jpg';
+      case 'black': return 'assets/images/color_black.jpg';
+      case 'white': return 'assets/images/color_white.jpg';
 
       // Numbers
       case 'one': return 'assets/images/num_1.jpg';
@@ -1473,5 +1677,46 @@ class MockDataRepository {
 
       default: return '';
     }
+  }
+
+  static QuizChoice _quizChoiceFromVocab(VocabularyItemModel item) {
+    final lower = item.id.toLowerCase();
+    IconData icon = Icons.star_rounded;
+    Color color = const Color(0xFF3B82F6);
+
+    if (item.categoryId == 'colours' || item.categoryId == 'colors') {
+      icon = Icons.circle;
+      const colorMap = {
+        'red': Color(0xFFEF4444),
+        'blue': Color(0xFF3B82F6),
+        'green': Color(0xFF22C55E),
+        'yellow': Color(0xFFFACC15),
+        'orange': Color(0xFFF97316),
+        'purple': Color(0xFFA855F7),
+        'pink': Color(0xFFEC4899),
+        'brown': Color(0xFF92400E),
+        'black': Color(0xFF18181B),
+        'white': Color(0xFF64748B),
+      };
+      color = colorMap[lower] ?? const Color(0xFF3B82F6);
+    } else if (item.categoryId == 'numbers') {
+      icon = Icons.pin_rounded;
+    } else if (item.categoryId == 'letters') {
+      icon = Icons.text_fields_rounded;
+      color = const Color(0xFF8E24AA);
+    } else {
+      icon = Icons.pets_rounded;
+      color = const Color(0xFF22C55E);
+    }
+
+    return QuizChoice(
+      id: item.id,
+      labelEn: item.wordEn,
+      labelAr: item.wordAr,
+      imageUrl: item.imageUrl,
+      icon: icon,
+      accentColor: color,
+      vocabularyItem: item,
+    );
   }
 }

@@ -440,9 +440,9 @@ void main() {
       // Check category pill and progress
       expect(find.text('Letters'), findsWidgets);
 
-      // Check letter vocabulary labels
+      // Check English letter vocabulary labels (separated from Arabic letters in English mode)
       expect(find.text('Letter A'), findsOneWidget);
-      expect(find.text('أَلِف'), findsOneWidget);
+      expect(find.text('أَلِف'), findsNothing);
 
       // Check audio buttons
       expect(find.text('🔊  Play Audio'), findsOneWidget);
@@ -450,7 +450,7 @@ void main() {
       // Tap audio button and verify safe playback
       await tester.tap(find.text('🔊  Play Audio'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('🔊 Letter A • أَلِف'), findsOneWidget);
+      expect(find.text('🔊 Letter A'), findsOneWidget);
 
       // Navigate Next item
       expect(find.text('Next'), findsOneWidget);
@@ -458,7 +458,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Letter B'), findsOneWidget);
-      expect(find.text('بَاء'), findsOneWidget);
+      expect(find.text('بَاء'), findsNothing);
     });
 
     testWidgets('Numbers category loads, displays bilingual labels, and difficulty',

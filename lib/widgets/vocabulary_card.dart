@@ -145,38 +145,52 @@ class VocabularyCard extends StatelessWidget {
                         horizontal: AppDimensions.spaceXL,
                         vertical: AppDimensions.spaceS,
                       ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          // English Label
-                          Expanded(
-                            child: Text(
-                              item.wordEn,
-                              textAlign: TextAlign.start,
-                              style: TextStyle(
-                                fontSize: isArabic ? 28 : 36,
-                                fontWeight: isArabic ? FontWeight.w700 : FontWeight.w800,
-                                color: isArabic ? AppColors.textSecondary : AppColors.primaryBlue,
-                                letterSpacing: -0.5,
+                      child: item.categoryId == 'letters'
+                          ? Center(
+                              child: Text(
+                                MockDataRepository.isEnglishLetterId(item.id)
+                                    ? item.wordEn
+                                    : (isArabic ? item.wordAr : '${item.wordEn} • ${item.wordAr}'),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 36,
+                                  fontWeight: FontWeight.w800,
+                                  color: isArabic ? AppColors.textPrimary : AppColors.primaryBlue,
+                                ),
                               ),
+                            )
+                          : Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                // English Label
+                                Expanded(
+                                  child: Text(
+                                    item.wordEn,
+                                    textAlign: TextAlign.start,
+                                    style: TextStyle(
+                                      fontSize: isArabic ? 28 : 36,
+                                      fontWeight: isArabic ? FontWeight.w700 : FontWeight.w800,
+                                      color: isArabic ? AppColors.textSecondary : AppColors.primaryBlue,
+                                      letterSpacing: -0.5,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: AppDimensions.spaceM),
+                                // Arabic Label
+                                Expanded(
+                                  child: Text(
+                                    item.wordAr,
+                                    textAlign: TextAlign.end,
+                                    style: TextStyle(
+                                      fontSize: isArabic ? 38 : 30,
+                                      fontWeight: isArabic ? FontWeight.w800 : FontWeight.w700,
+                                      color: isArabic ? AppColors.textPrimary : AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-                          const SizedBox(width: AppDimensions.spaceM),
-                          // Arabic Label
-                          Expanded(
-                            child: Text(
-                              item.wordAr,
-                              textAlign: TextAlign.end,
-                              style: TextStyle(
-                                fontSize: isArabic ? 38 : 30,
-                                fontWeight: isArabic ? FontWeight.w800 : FontWeight.w700,
-                                color: isArabic ? AppColors.textPrimary : AppColors.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
                   ),
                 ],
@@ -289,7 +303,9 @@ class VocabularyCard extends StatelessWidget {
       }
     }
 
-    if (rawUrl.isEmpty || rawUrl.startsWith('invalid://')) {
+    if (rawUrl.isEmpty ||
+        rawUrl.startsWith('invalid://') ||
+        rawUrl.startsWith('badge://')) {
       return _buildVocabularyIllustration(item);
     }
 
@@ -315,7 +331,8 @@ class VocabularyCard extends StatelessWidget {
 
     // Local Asset Image (registered in pubspec.yaml)
     if (rawUrl.startsWith('assets/')) {
-      return ClipRRect(
+      final isColorItem = item.categoryId == 'colours' || item.categoryId == 'colors';
+      final imageWidget = ClipRRect(
         borderRadius: BorderRadius.circular(AppDimensions.radiusL),
         child: Image.asset(
           rawUrl,
@@ -327,6 +344,26 @@ class VocabularyCard extends StatelessWidget {
           },
         ),
       );
+      if (isColorItem) {
+        return AspectRatio(
+          aspectRatio: 1,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppDimensions.radiusL + 2),
+              border: Border.all(color: AppColors.borderMedium, width: 2),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.06),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: imageWidget,
+          ),
+        );
+      }
+      return imageWidget;
     }
 
     // Cloud Storage Bucket Path (resolve via StorageService)
@@ -425,6 +462,31 @@ class VocabularyCard extends StatelessWidget {
         iconColor = const Color(0xFFEA580C);
         label = '🟠 Orange / برتقالي';
         break;
+      case 'purple':
+        icon = Icons.palette_rounded;
+        iconColor = const Color(0xFFA855F7);
+        label = '🟣 Purple / بنفسجي';
+        break;
+      case 'pink':
+        icon = Icons.palette_rounded;
+        iconColor = const Color(0xFFEC4899);
+        label = '🩷 Pink / وردي';
+        break;
+      case 'brown':
+        icon = Icons.palette_rounded;
+        iconColor = const Color(0xFF92400E);
+        label = '🟤 Brown / بني';
+        break;
+      case 'black':
+        icon = Icons.palette_rounded;
+        iconColor = const Color(0xFF18181B);
+        label = '⚫ Black / أسود';
+        break;
+      case 'white':
+        icon = Icons.palette_rounded;
+        iconColor = const Color(0xFF64748B);
+        label = '⚪ White / أبيض';
+        break;
 
       // Numbers
       case 'one':
@@ -479,10 +541,20 @@ class VocabularyCard extends StatelessWidget {
         break;
 
       default:
-        // Letters category: render prominent Arabic typography badge
+        // Letters category: render language-specific typography badge (Arabic or English)
         if (item.categoryId == 'letters') {
-          final letterGlyph = _getArabicLetterGlyph(item.id, item.wordAr);
+          final isEnLetter = MockDataRepository.isEnglishLetterId(item.id);
+          final letterGlyph = MockDataRepository.getLetterGlyph(
+            item.id,
+            fallback: isEnLetter ? item.wordEn : item.wordAr,
+          );
+          final displayGlyph = isEnLetter
+              ? '$letterGlyph ${letterGlyph.toLowerCase()}'
+              : letterGlyph;
           final letterColor = _getLetterColor(item.id);
+          final caption = isEnLetter
+              ? item.wordEn
+              : (isArabic ? item.wordAr : '${item.wordEn} • ${item.wordAr}');
           return Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -503,9 +575,9 @@ class VocabularyCard extends StatelessWidget {
                 ),
                 child: Center(
                   child: Text(
-                    letterGlyph,
+                    displayGlyph,
                     style: TextStyle(
-                      fontSize: 68,
+                      fontSize: isEnLetter ? 44 : 68,
                       fontWeight: FontWeight.w900,
                       color: letterColor,
                       height: 1.1,
@@ -515,7 +587,7 @@ class VocabularyCard extends StatelessWidget {
               ),
               const SizedBox(height: AppDimensions.spaceM),
               Text(
-                '🔤 ${item.wordEn} • ${item.wordAr}',
+                '🔤 $caption',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -561,19 +633,6 @@ class VocabularyCard extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  static String _getArabicLetterGlyph(String id, String wordAr) {
-    const glyphMap = {
-      'alif': 'أ', 'baa': 'ب', 'taa': 'ت', 'thaa': 'ث', 'jeem': 'ج',
-      'haa': 'ح', 'khaa': 'خ', 'daal': 'د', 'thaal': 'ذ', 'raa': 'ر',
-      'zaay': 'ز', 'seen': 'س', 'sheen': 'ش', 'saad': 'ص', 'daad': 'ض',
-      'ttaa': 'ط', 'zhaa': 'ظ', 'ayn': 'ع', 'ghayn': 'غ', 'faa': 'ف',
-      'qaaf': 'ق', 'kaaf': 'ك', 'laam': 'ل', 'meem': 'م', 'noon': 'ن',
-      'hhaa': 'هـ', 'waaw': 'و', 'yaa': 'ي',
-    };
-    return glyphMap[id.toLowerCase()] ??
-        (wordAr.isNotEmpty ? wordAr.substring(0, 1) : '🔤');
   }
 
   static Color _getLetterColor(String id) {

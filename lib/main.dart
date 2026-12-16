@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -16,9 +18,11 @@ import 'providers/learning_session_provider.dart';
 import 'providers/quiz_provider.dart';
 import 'providers/progress_provider.dart';
 import 'providers/settings_provider.dart';
+import 'services/local_storage_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await LocalStorageService.init();
 
   // Initialize Firebase with platform options (with a short timeout to prevent blocking on Web)
   try {
@@ -31,6 +35,12 @@ void main() async {
         return Firebase.app();
       },
     );
+    if (kIsWeb && Firebase.apps.isNotEmpty) {
+      FirebaseFirestore.instance.settings = const Settings(
+        persistenceEnabled: false,
+        webExperimentalForceLongPolling: true,
+      );
+    }
   } catch (e) {
     debugPrint('Firebase initialization notice: $e');
   }
@@ -60,12 +70,39 @@ class _ASDLearningAppState extends State<ASDLearningApp> {
   void initState() {
     super.initState();
     _authProvider = widget.authProvider ?? AuthProvider();
+    _authProvider.addListener(_onAuthChanged);
 
-    // Task 9: Initialize language preference from authenticated user profile if available
+    // Initialize language preference from authenticated user profile if available
     final prefLang = _authProvider.currentUser?.preferredLanguage;
     if (prefLang != null && (prefLang == 'ar' || prefLang == 'en')) {
       _locale = Locale(prefLang);
     }
+
+    // Restore local session only when Firebase is not initialized (offline mode)
+    if (Firebase.apps.isEmpty && widget.authProvider == null) {
+      _authProvider.restoreLocalSession();
+    }
+  }
+
+  void _onAuthChanged() {
+    if (!mounted) return;
+    final prefLang = _authProvider.currentUser?.preferredLanguage;
+    if (prefLang != null &&
+        (prefLang == 'ar' || prefLang == 'en') &&
+        _locale.languageCode != prefLang) {
+      setState(() {
+        _locale = Locale(prefLang);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _authProvider.removeListener(_onAuthChanged);
+    if (widget.authProvider == null) {
+      _authProvider.dispose();
+    }
+    super.dispose();
   }
 
   void _toggleLocale() {

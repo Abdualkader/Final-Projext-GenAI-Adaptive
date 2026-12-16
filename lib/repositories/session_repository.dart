@@ -140,25 +140,24 @@ class BaseSessionRepository implements SessionRepository {
     String childId, {
     int limit = 10,
   }) async {
-    try {
-      final snapshot = await _firestoreService.queryCollection(
-        FirebaseCollections.sessions,
-        whereEquals: {'childId': childId},
-        orderByField: 'startTime',
-        descending: true,
-        limit: limit,
-      );
-      if (snapshot.docs.isNotEmpty) {
+    if (_firestoreService.isFirebaseAvailable) {
+      try {
+        final snapshot = await _firestoreService.queryCollection(
+          FirebaseCollections.sessions,
+          whereEquals: {'childId': childId},
+        );
         final list = snapshot.docs
             .map((doc) => LearningSessionModel.fromMap(doc.data(), id: doc.id))
-            .toList();
-        for (final s in list) {
+            .toList()
+          ..sort((a, b) => b.startTime.compareTo(a.startTime));
+        final trimmed = list.take(limit).toList();
+        for (final s in trimmed) {
           await LocalStorageService.saveSession(s);
         }
-        return list;
+        return trimmed;
+      } catch (e) {
+        debugPrint('SessionRepository.getRecentSessions Firestore warning: $e');
       }
-    } catch (_) {
-      // Fallback
     }
 
     final localSessions = await LocalStorageService.getSessionsForChild(childId);

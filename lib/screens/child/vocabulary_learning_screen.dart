@@ -57,6 +57,7 @@ class _VocabularyLearningScreenState extends State<VocabularyLearningScreen> {
   bool _sessionStarted = false;
 
   LearningSessionProvider? _sessionProvider;
+  bool? _loadedIsArabic;
 
   @override
   void initState() {
@@ -78,17 +79,46 @@ class _VocabularyLearningScreenState extends State<VocabularyLearningScreen> {
       _sessionProvider = Provider.of<LearningSessionProvider?>(context, listen: false);
     } catch (_) {}
 
+    final isArabic = AppLocalizations.of(context).isArabic;
     final args = ModalRoute.of(context)?.settings.arguments;
-    if (args is String && args != _activeCategoryId) {
+    final routeChanged = args is String && args != _activeCategoryId;
+    final langChanged = _loadedIsArabic != null &&
+        _loadedIsArabic != isArabic &&
+        (_activeCategoryId == 'letters' || _activeCategoryId == 'all');
+
+    if (routeChanged) {
       setState(() {
         _activeCategoryId = args;
-        _items = MockDataRepository.getVocabularyForCategory(_activeCategoryId);
+        _items = MockDataRepository.getVocabularyForCategory(
+          _activeCategoryId,
+          isArabic: isArabic,
+        );
         _currentIndex = 0;
         _isCompleted = false;
         _sessionStarted = false;
+        _loadedIsArabic = isArabic;
       });
       _loadVocabularyAndStartSession();
       _resetInactivityTimer();
+    } else if (_loadedIsArabic == null) {
+      _loadedIsArabic = isArabic;
+      if (_activeCategoryId == 'letters' || _activeCategoryId == 'all') {
+        _items = MockDataRepository.getVocabularyForCategory(
+          _activeCategoryId,
+          isArabic: isArabic,
+        );
+      }
+    } else if (langChanged) {
+      setState(() {
+        _loadedIsArabic = isArabic;
+        _items = MockDataRepository.getVocabularyForCategory(
+          _activeCategoryId,
+          isArabic: isArabic,
+        );
+        _currentIndex = 0;
+        _isCompleted = false;
+      });
+      _loadVocabularyAndStartSession();
     }
   }
 
@@ -130,14 +160,17 @@ class _VocabularyLearningScreenState extends State<VocabularyLearningScreen> {
 
   /// Initializes vocabulary loading and Firestore learning session (Tasks 2 & 8).
   void _loadVocabularyAndStartSession() {
+    if (!mounted) return;
     final vocabProvider =
         Provider.of<VocabularyProvider?>(context, listen: false);
     final authProvider =
         Provider.of<AuthProvider?>(context, listen: false);
     final maxDiff = authProvider?.selectedChild?.currentDifficultyLevel;
+    final isArabic = AppLocalizations.of(context).isArabic;
+    _loadedIsArabic = isArabic;
 
     if (vocabProvider != null) {
-      vocabProvider.loadVocabulary(_activeCategoryId).then((_) {
+      vocabProvider.loadVocabulary(_activeCategoryId, isArabic: isArabic).then((_) {
         if (!mounted) return;
         final sessionProvider =
             Provider.of<LearningSessionProvider?>(context, listen: false);
@@ -243,7 +276,9 @@ class _VocabularyLearningScreenState extends State<VocabularyLearningScreen> {
               const Icon(Icons.volume_up_rounded, color: Colors.white),
               const SizedBox(width: AppDimensions.spaceM),
               Text(
-                '🔊 ${item.wordEn} • ${item.wordAr}',
+                item.categoryId == 'letters'
+                    ? '🔊 ${isArabic && !MockDataRepository.isEnglishLetterId(item.id) ? item.wordAr : item.wordEn}'
+                    : '🔊 ${item.wordEn} • ${item.wordAr}',
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
@@ -538,16 +573,20 @@ class _VocabularyLearningScreenState extends State<VocabularyLearningScreen> {
                     isArabic: l10n.isArabic,
                     vocabProvider: vocabProvider,
                   ),
-                  onPlayAudioAr: () => _playAudioSafe(
-                    currentItem,
-                    isArabic: true,
-                    vocabProvider: vocabProvider,
-                  ),
-                  onPlayAudioEn: () => _playAudioSafe(
-                    currentItem,
-                    isArabic: false,
-                    vocabProvider: vocabProvider,
-                  ),
+                  onPlayAudioAr: currentItem.categoryId == 'letters'
+                      ? null
+                      : () => _playAudioSafe(
+                            currentItem,
+                            isArabic: true,
+                            vocabProvider: vocabProvider,
+                          ),
+                  onPlayAudioEn: currentItem.categoryId == 'letters'
+                      ? null
+                      : () => _playAudioSafe(
+                            currentItem,
+                            isArabic: false,
+                            vocabProvider: vocabProvider,
+                          ),
                   onPrevious: () {
                     _resetInactivityTimer();
                     if (safeIndex > 0) {

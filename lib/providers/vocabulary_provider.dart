@@ -43,7 +43,11 @@ class VocabularyProvider extends ChangeNotifier {
   bool get hasPrevious => _currentIndex > 0;
 
   /// Loads vocabulary items for a given category.
-  Future<void> loadVocabulary(String categoryId, {int? maxDifficulty}) async {
+  Future<void> loadVocabulary(
+    String categoryId, {
+    int? maxDifficulty,
+    bool? isArabic,
+  }) async {
     _currentCategoryId = categoryId;
     _currentIndex = 0;
     _uiState = const UiState.loading();
@@ -53,6 +57,7 @@ class VocabularyProvider extends ChangeNotifier {
       final list = await _vocabularyRepository.getVocabularyForCategory(
         categoryId,
         maxDifficulty: maxDifficulty,
+        isArabic: isArabic,
       );
       final validList = ContentValidator.filterValidItems(list);
       _items = validList;

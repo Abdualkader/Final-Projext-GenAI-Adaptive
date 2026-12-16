@@ -10,6 +10,15 @@ class FirestoreService {
   FirestoreService({FirebaseFirestore? firestore})
       : _customFirestore = firestore;
 
+  bool get isFirebaseAvailable {
+    if (_customFirestore != null) return true;
+    try {
+      return Firebase.apps.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
   bool get _isFirebaseAvailable {
     try {
       return Firebase.apps.isNotEmpty;
@@ -46,7 +55,7 @@ class FirestoreService {
           .collection(collection)
           .doc(docId)
           .get()
-          .timeout(const Duration(seconds: 4));
+          .timeout(const Duration(seconds: 12));
     } on FirebaseException catch (e) {
       _handleFirebaseException('$collection/$docId', e);
     } catch (e) {
@@ -76,7 +85,7 @@ class FirestoreService {
           .collection(collection)
           .doc(docId)
           .set(data, SetOptions(merge: merge))
-          .timeout(const Duration(seconds: 4));
+          .timeout(const Duration(seconds: 12));
     } on FirebaseException catch (e) {
       _handleFirebaseException('$collection/$docId', e);
     } catch (e) {
@@ -103,7 +112,7 @@ class FirestoreService {
       return await firestore
           .collection(collection)
           .add(data)
-          .timeout(const Duration(seconds: 4));
+          .timeout(const Duration(seconds: 12));
     } on FirebaseException catch (e) {
       _handleFirebaseException(collection, e);
     } catch (e) {
@@ -132,7 +141,7 @@ class FirestoreService {
           .collection(collection)
           .doc(docId)
           .update(data)
-          .timeout(const Duration(seconds: 4));
+          .timeout(const Duration(seconds: 12));
     } on FirebaseException catch (e) {
       _handleFirebaseException('$collection/$docId', e);
     } catch (e) {
@@ -157,7 +166,7 @@ class FirestoreService {
           .collection(collection)
           .doc(docId)
           .delete()
-          .timeout(const Duration(seconds: 4));
+          .timeout(const Duration(seconds: 12));
     } on FirebaseException catch (e) {
       _handleFirebaseException('$collection/$docId', e);
     } catch (e) {
@@ -190,7 +199,7 @@ class FirestoreService {
       if (limit != null) {
         query = query.limit(limit);
       }
-      return await query.get().timeout(const Duration(seconds: 4));
+      return await query.get().timeout(const Duration(seconds: 12));
     } on FirebaseException catch (e) {
       _handleFirebaseException(collection, e);
     } catch (e) {
@@ -243,7 +252,7 @@ class FirestoreService {
         query = query.limit(limit);
       }
 
-      return await query.get().timeout(const Duration(seconds: 4));
+      return await query.get().timeout(const Duration(seconds: 12));
     } on FirebaseException catch (e) {
       _handleFirebaseException(collection, e);
     } catch (e) {

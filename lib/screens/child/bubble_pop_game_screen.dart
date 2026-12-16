@@ -47,9 +47,11 @@ class _BubblePopGameScreenState extends State<BubblePopGameScreen>
   late final AudioService _audioService;
   late final SessionRepository _sessionRepository;
   late final QuizRepository _quizRepository;
-  late final String _sessionId;
+  String _sessionId = '';
   late List<VocabularyItemModel> _pool;
   late AnimationController _floatAnimationController;
+  static final Map<String, List<String>> _recentBubbleTargetsByCategory = {};
+  final List<String> _usedTargetsInGame = [];
 
   int _currentRound = 0;
   int _starsCount = 0;
@@ -60,6 +62,8 @@ class _BubblePopGameScreenState extends State<BubblePopGameScreen>
   VocabularyItemModel? _currentTarget;
   List<_BubbleItem> _currentBubbles = [];
   bool _isProcessingPop = false;
+  bool _hasInitialized = false;
+  bool? _loadedIsArabic;
 
   String _getEffectiveChildId() {
     if (widget.childId != null && widget.childId!.isNotEmpty) {
@@ -80,29 +84,53 @@ class _BubblePopGameScreenState extends State<BubblePopGameScreen>
     _audioService = widget.audioService ?? AudioService();
     _sessionRepository = widget.sessionRepository ?? BaseSessionRepository();
     _quizRepository = widget.quizRepository ?? BaseQuizRepository();
-    _sessionId = 'bubble_${DateTime.now().millisecondsSinceEpoch}';
 
     // Floating animation for bubbles (gentle, peaceful sine motion)
     _floatAnimationController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 4),
     )..repeat(reverse: true);
-
-    _initGame();
   }
 
-  void _initGame() {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final isAr = AppLocalizations.of(context).isArabic;
+    final langChanged = _hasInitialized &&
+        _loadedIsArabic != isAr &&
+        (widget.categoryId == 'letters' || widget.categoryId == 'all');
+    if (!_hasInitialized || langChanged) {
+      _hasInitialized = true;
+      _loadedIsArabic = isAr;
+      _initGame(isArabic: isAr);
+    }
+  }
+
+  void _initGame({bool? isArabic}) {
+    final activeIsArabic = isArabic ?? _loadedIsArabic ?? true;
+    _loadedIsArabic = activeIsArabic;
+    _sessionId = 'bubble_${DateTime.now().millisecondsSinceEpoch}';
+    _sessionCreated = false;
+    _itemsPresented.clear();
+    _usedTargetsInGame.clear();
+
     if (widget.categoryId == 'all') {
       _pool = [
-        ...MockDataRepository.getVocabularyForCategory('letters'),
+        ...MockDataRepository.getVocabularyForCategory('letters', isArabic: activeIsArabic),
         ...MockDataRepository.getVocabularyForCategory('numbers'),
         ...MockDataRepository.getVocabularyForCategory('animals'),
         ...MockDataRepository.getVocabularyForCategory('colours'),
       ];
     } else {
-      _pool = MockDataRepository.getVocabularyForCategory(widget.categoryId);
+      _pool = MockDataRepository.getVocabularyForCategory(
+        widget.categoryId,
+        isArabic: activeIsArabic,
+      );
       if (_pool.isEmpty) {
-        _pool = MockDataRepository.getVocabularyForCategory('letters');
+        _pool = MockDataRepository.getVocabularyForCategory(
+          'letters',
+          isArabic: activeIsArabic,
+        );
       }
     }
     _currentRound = 0;
@@ -118,10 +146,37 @@ class _BubblePopGameScreenState extends State<BubblePopGameScreen>
     }
 
     final random = Random();
-    final shuffled = List<VocabularyItemModel>.from(_pool)..shuffle(random);
-    final target = shuffled.first;
+    final historyKey = (_loadedIsArabic == false &&
+            (widget.categoryId == 'letters' || widget.categoryId == 'all'))
+        ? '${widget.categoryId}_en'
+        : widget.categoryId;
+    final recentGlobal = _recentBubbleTargetsByCategory[historyKey] ?? const [];
+
+    // Exclude targets already used in this game; prefer targets not used in recent games too
+    var available = _pool
+        .where((item) => !_usedTargetsInGame.contains(item.id))
+        .toList();
+    if (available.isEmpty) {
+      available = List<VocabularyItemModel>.from(_pool);
+    }
+
+    final unseenGlobal = available
+        .where((item) => !recentGlobal.contains(item.id))
+        .toList();
+    final candidates = unseenGlobal.isNotEmpty ? unseenGlobal : available;
+    candidates.shuffle(random);
+
+    final target = candidates.first;
     _currentTarget = target;
+    _usedTargetsInGame.add(target.id);
     _itemsPresented.add(target.id);
+
+    final updatedGlobal = <String>{...recentGlobal, target.id}.toList();
+    if (updatedGlobal.length >= _pool.length) {
+      _recentBubbleTargetsByCategory[historyKey] = [target.id];
+    } else {
+      _recentBubbleTargetsByCategory[historyKey] = updatedGlobal;
+    }
 
     if (!_sessionCreated) {
       _sessionCreated = true;
@@ -137,8 +192,9 @@ class _BubblePopGameScreenState extends State<BubblePopGameScreen>
       );
     }
 
-    // Pick 3 to 4 distractors
-    final distractors = shuffled.skip(1).take(4).toList();
+    // Pick 3 to 4 distinct distractors
+    final distractorPool = _pool.where((i) => i.id != target.id).toList()..shuffle(random);
+    final distractors = distractorPool.take(4).toList();
     final roundItems = [target, ...distractors]..shuffle(random);
 
     // Create bubble states with gentle floating offsets
@@ -275,6 +331,21 @@ class _BubblePopGameScreenState extends State<BubblePopGameScreen>
   }
 
   Color _getBubbleColor(String id, int index) {
+    const colorItemMap = {
+      'red': Color(0xFFEF4444),
+      'blue': Color(0xFF3B82F6),
+      'green': Color(0xFF22C55E),
+      'yellow': Color(0xFFFACC15),
+      'orange': Color(0xFFF97316),
+      'purple': Color(0xFFA855F7),
+      'pink': Color(0xFFEC4899),
+      'brown': Color(0xFF92400E),
+      'black': Color(0xFF18181B),
+      'white': Color(0xFF94A3B8),
+    };
+    if (colorItemMap.containsKey(id.toLowerCase())) {
+      return colorItemMap[id.toLowerCase()]!;
+    }
     const palette = [
       Color(0xFF3B82F6), // Sky Blue
       Color(0xFF10B981), // Emerald
@@ -545,7 +616,8 @@ class _BubblePopGameScreenState extends State<BubblePopGameScreen>
     }
 
     final item = bubble.item;
-    final isLetter = widget.categoryId == 'letters' || _isLetterId(item.id);
+    final isLetter = MockDataRepository.isLetterId(item.id) ||
+        (widget.categoryId == 'letters' && !_isNumberId(item.id));
     final isNumber = widget.categoryId == 'numbers' || _isNumberId(item.id);
 
     return AnimatedScale(
@@ -584,7 +656,10 @@ class _BubblePopGameScreenState extends State<BubblePopGameScreen>
             child: Center(
               child: isLetter
                   ? Text(
-                      _getArabicLetterGlyph(item.id, item.wordAr),
+                      MockDataRepository.getLetterGlyph(
+                        item.id,
+                        fallback: isArabic ? item.wordAr : item.wordEn,
+                      ),
                       style: TextStyle(
                         fontSize: 48,
                         fontWeight: FontWeight.w900,
@@ -603,17 +678,38 @@ class _BubblePopGameScreenState extends State<BubblePopGameScreen>
                       : Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            ClipOval(
-                              child: Container(
-                                width: 76,
-                                height: 76,
+                            if (item.categoryId == 'colours' || item.categoryId == 'colors')
+                              Container(
+                                width: 68,
+                                height: 68,
                                 decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: Colors.white, width: 2),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: Colors.white, width: 2.5),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withOpacity(0.1),
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
                                 ),
-                                child: _buildBubbleImageOrIcon(item, bubble.color),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: _buildBubbleImageOrIcon(item, bubble.color),
+                                ),
+                              )
+                            else
+                              ClipOval(
+                                child: Container(
+                                  width: 76,
+                                  height: 76,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: Colors.white, width: 2),
+                                  ),
+                                  child: _buildBubbleImageOrIcon(item, bubble.color),
+                                ),
                               ),
-                            ),
                             const SizedBox(height: 3),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -828,35 +924,12 @@ class _BubblePopGameScreenState extends State<BubblePopGameScreen>
     );
   }
 
-  static bool _isLetterId(String id) {
-    const letters = {
-      'alif', 'alef', 'baa', 'taa', 'thaa', 'jeem', 'haa', 'khaa',
-      'daal', 'thaal', 'raa', 'zaay', 'seen', 'sheen', 'saad', 'daad',
-      'ttaa', 'zhaa', 'ayn', 'ghayn', 'faa', 'qaaf', 'kaaf', 'laam',
-      'meem', 'noon', 'hhaa', 'waaw', 'yaa',
-    };
-    return letters.contains(id.toLowerCase());
-  }
-
   static bool _isNumberId(String id) {
     const numbers = {
       'one', 'two', 'three', 'four', 'five',
       'six', 'seven', 'eight', 'nine', 'ten',
     };
     return numbers.contains(id.toLowerCase());
-  }
-
-  static String _getArabicLetterGlyph(String id, String wordAr) {
-    const glyphMap = {
-      'alif': 'أ', 'alef': 'أ', 'baa': 'ب', 'taa': 'ت', 'thaa': 'ث',
-      'jeem': 'ج', 'haa': 'ح', 'khaa': 'خ', 'daal': 'د', 'thaal': 'ذ',
-      'raa': 'ر', 'zaay': 'ز', 'seen': 'س', 'sheen': 'ش', 'saad': 'ص',
-      'daad': 'ض', 'ttaa': 'ط', 'zhaa': 'ظ', 'ayn': 'ع', 'ghayn': 'غ',
-      'faa': 'ف', 'qaaf': 'ق', 'kaaf': 'ك', 'laam': 'ل', 'meem': 'م',
-      'noon': 'ن', 'hhaa': 'هـ', 'waaw': 'و', 'yaa': 'ي',
-    };
-    return glyphMap[id.toLowerCase()] ??
-        (wordAr.isNotEmpty ? wordAr.substring(0, 1) : '🔤');
   }
 
   static String _getNumberDigit(String id) {

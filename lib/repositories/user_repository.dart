@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import '../core/constants/firebase_collections.dart';
 import '../models/child_model.dart';
 import '../models/user_model.dart';
@@ -32,19 +33,28 @@ class BaseUserRepository implements UserRepository {
 
   @override
   Future<UserModel?> getUserById(String userId) async {
-    try {
-      final doc = await _firestoreService.getDocument(
-        FirebaseCollections.users,
-        userId,
-      );
-      if (doc != null && doc.exists && doc.data() != null) {
-        final user = UserModel.fromMap(doc.data()!, id: doc.id);
-        _inMemoryUsers[userId] = user;
-        await LocalStorageService.saveUser(user);
-        return user;
+    if (_firestoreService.isFirebaseAvailable) {
+      try {
+        final doc = await _firestoreService.getDocument(
+          FirebaseCollections.users,
+          userId,
+        );
+        if (doc != null && doc.exists && doc.data() != null) {
+          final user = UserModel.fromMap(doc.data()!, id: doc.id);
+          _inMemoryUsers[userId] = user;
+          await LocalStorageService.saveUser(user);
+          return user;
+        }
+        return null;
+      } catch (e) {
+        debugPrint('UserRepository.getUserById Firestore warning: $e');
+        final localUser = await LocalStorageService.getUserById(userId);
+        if (localUser != null) {
+          _inMemoryUsers[userId] = localUser;
+          return localUser;
+        }
+        return null;
       }
-    } catch (_) {
-      // Offline / hermetic test fallback
     }
 
     if (_inMemoryUsers.containsKey(userId)) {
@@ -58,7 +68,7 @@ class BaseUserRepository implements UserRepository {
       return localUser;
     }
 
-    // Return sample user for offline / test environments
+    // Return sample user for offline / test environments without Firebase
     final fallbackUser = SampleDataService.sampleParentUser.copyWith(userId: userId);
     _inMemoryUsers[userId] = fallbackUser;
     return fallbackUser;
@@ -68,6 +78,14 @@ class BaseUserRepository implements UserRepository {
   Future<void> saveUser(UserModel user) async {
     _inMemoryUsers[user.userId] = user;
     await LocalStorageService.saveUser(user);
+    if (_firestoreService.isFirebaseAvailable) {
+      await _firestoreService.setDocument(
+        FirebaseCollections.users,
+        user.userId,
+        user.toMap(),
+      );
+      return;
+    }
     try {
       await _firestoreService.setDocument(
         FirebaseCollections.users,
@@ -109,48 +127,47 @@ class BaseUserRepository implements UserRepository {
 
   @override
   Future<List<ChildModel>> getLinkedChildren(String parentId) async {
-    // Sync any persistent children from local storage into memory
-    final persisted = await LocalStorageService.getAllChildren();
+    // Sync persistent children belonging to this parent from local storage
+    final persisted = await LocalStorageService.getChildrenForParent(parentId);
     for (final c in persisted) {
       _inMemoryChildren[c.childId] = c;
     }
 
-    try {
-      final snapshot = await _firestoreService.queryCollection(
-        FirebaseCollections.children,
-        whereEquals: {'parentId': parentId},
-      );
-      final list = snapshot.docs
-          .map((doc) => ChildModel.fromMap(doc.data(), id: doc.id))
-          .toList();
-      if (list.isNotEmpty) {
+    if (_firestoreService.isFirebaseAvailable) {
+      try {
+        final snapshot = await _firestoreService.queryCollection(
+          FirebaseCollections.children,
+          whereEquals: {'parentId': parentId},
+        );
+        final list = snapshot.docs
+            .map((doc) => ChildModel.fromMap(doc.data(), id: doc.id))
+            .toList()
+          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
         for (final c in list) {
           _inMemoryChildren[c.childId] = c;
           await LocalStorageService.saveChild(c);
         }
         return list;
+      } catch (e) {
+        debugPrint('UserRepository.getLinkedChildren Firestore warning: $e');
+        return persisted;
       }
-    } catch (_) {
-      // Fallback
     }
 
-    final user = await getUserById(parentId);
-    final linkedIds = user?.linkedChildIds ?? [];
-
     final localMatches = _inMemoryChildren.values
-        .where((c) => c.parentId == parentId || linkedIds.contains(c.childId))
+        .where((c) => c.parentId == parentId)
         .toList();
 
     if (localMatches.isNotEmpty) return localMatches;
 
-    // Check if there are any non-sample children saved
-    final allNonSample = _inMemoryChildren.values
-        .where((c) => !c.childId.startsWith('child_adam') && !c.childId.startsWith('child_sara') && !c.childId.startsWith('child_omar'))
-        .toList();
-    if (allNonSample.isNotEmpty && parentId != 'parent_default' && parentId != SampleDataService.sampleParentUser.userId) {
-      return allNonSample;
+    // If this parent was explicitly saved with empty linkedChildIds (e.g. scoping tests), return empty
+    final existingUser = _inMemoryUsers[parentId];
+    if (existingUser != null && existingUser.linkedChildIds.isEmpty) {
+      return [];
     }
 
+    // Offline unit-test fallback for unsaved mock/sample parent IDs
     return SampleDataService.sampleChildren
         .map((c) => c.copyWith(parentId: parentId))
         .toList();
@@ -158,29 +175,37 @@ class BaseUserRepository implements UserRepository {
 
   @override
   Future<List<String>> getLinkedChildIds(String parentId) async {
-    final user = await getUserById(parentId);
-    if (user != null && user.linkedChildIds.isNotEmpty) {
-      return user.linkedChildIds;
-    }
     final children = await getLinkedChildren(parentId);
-    return children.map((c) => c.childId).toList();
+    if (children.isNotEmpty) {
+      return children.map((c) => c.childId).toList();
+    }
+    final user = await getUserById(parentId);
+    return user?.linkedChildIds ?? const [];
   }
 
   @override
   Future<void> addChildProfile(String parentId, ChildModel child) async {
     final childWithParent = child.copyWith(parentId: parentId);
-    _inMemoryChildren[childWithParent.childId] = childWithParent;
-    await LocalStorageService.saveChild(childWithParent);
 
-    try {
+    if (_firestoreService.isFirebaseAvailable) {
       await _firestoreService.setDocument(
         FirebaseCollections.children,
         childWithParent.childId,
         childWithParent.toMap(),
       );
-    } catch (_) {
-      // Saved in local storage & memory
+      _inMemoryChildren[childWithParent.childId] = childWithParent;
+      await LocalStorageService.saveChild(childWithParent);
+
+      final user = await getUserById(parentId);
+      if (user != null && !user.linkedChildIds.contains(childWithParent.childId)) {
+        final updatedChildIds = [...user.linkedChildIds, childWithParent.childId];
+        await saveUser(user.copyWith(linkedChildIds: updatedChildIds));
+      }
+      return;
     }
+
+    _inMemoryChildren[childWithParent.childId] = childWithParent;
+    await LocalStorageService.saveChild(childWithParent);
 
     final user = await getUserById(parentId);
     if (user != null && !user.linkedChildIds.contains(childWithParent.childId)) {

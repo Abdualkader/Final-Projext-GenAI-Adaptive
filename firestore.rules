@@ -21,11 +21,9 @@ service cloud.firestore {
 
     // Children collection: parents/educators only access their linked children
     match /children/{childId} {
-      allow read, write: if isAuthenticated() && (
-        resource == null || 
-        resource.data.parentId == request.auth.uid || 
-        request.resource.data.parentId == request.auth.uid
-      );
+      allow get, list: if isAuthenticated() && resource.data.parentId == request.auth.uid;
+      allow create: if isAuthenticated() && request.resource.data.parentId == request.auth.uid;
+      allow update, delete: if isAuthenticated() && resource.data.parentId == request.auth.uid;
     }
     
     // Categories: public read for student learning, authenticated write

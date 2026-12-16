@@ -46,11 +46,14 @@ class _ProgressDashboardScreenState extends State<ProgressDashboardScreen> {
     final auth = _resolveAuthProvider();
 
     if (provider != null) {
+      final isSignedIn = auth != null && auth.isAuthenticated;
       final targetChild = widget.childId ??
           auth?.selectedChild?.childId ??
           auth?.currentUser?.linkedChildIds.firstOrNull ??
-          'child_adam';
-      provider.loadProgress(targetChild, authProvider: auth);
+          (isSignedIn ? null : 'child_adam');
+      if (targetChild != null) {
+        provider.loadProgress(targetChild, authProvider: auth);
+      }
     }
   }
 
@@ -176,9 +179,14 @@ class _ProgressDashboardScreenState extends State<ProgressDashboardScreen> {
           );
         }
 
-        // Task 10: Empty State (New child with no learning history)
+        // Task 10: Empty State (New child with no learning history, or signed-in parent with no child yet)
+        final hasNoChildYet = auth != null &&
+            auth.isAuthenticated &&
+            widget.childId == null &&
+            auth.selectedChild == null &&
+            auth.linkedChildren.isEmpty;
         final progress = provider.progress;
-        if (state.isEmpty || progress == null || progress.isEmpty) {
+        if (hasNoChildYet || state.isEmpty || progress == null || progress.isEmpty) {
           return Scaffold(
             backgroundColor: AppColors.background,
             appBar: _buildAppBar(context, l10n),
@@ -226,10 +234,21 @@ class _ProgressDashboardScreenState extends State<ProgressDashboardScreen> {
                         const SizedBox(height: AppDimensions.spaceXL),
                         ElevatedButton.icon(
                           onPressed: () {
-                            Navigator.pushNamed(context, AppRoutes.childHome);
+                            Navigator.pushNamed(
+                              context,
+                              hasNoChildYet
+                                  ? AppRoutes.parentChildSelection
+                                  : AppRoutes.childHome,
+                            );
                           },
-                          icon: const Icon(Icons.play_arrow_rounded),
-                          label: Text(l10n.text('btn_start_learning')),
+                          icon: Icon(hasNoChildYet
+                              ? Icons.person_add_rounded
+                              : Icons.play_arrow_rounded),
+                          label: Text(
+                            hasNoChildYet
+                                ? (l10n.isArabic ? 'إضافة ملف طفل' : 'Add Child Profile')
+                                : l10n.text('btn_start_learning'),
+                          ),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.primaryBlue,
                             foregroundColor: Colors.white,

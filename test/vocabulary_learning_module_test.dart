@@ -210,12 +210,16 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Verify active items and bilingual display
+        // Verify active items and language-separated display
         expect(vocabProvider.items.isNotEmpty, true);
         final firstItem = vocabProvider.items.first;
 
         expect(find.text(firstItem.wordEn), findsOneWidget);
-        expect(find.text(firstItem.wordAr), findsOneWidget);
+        if (catId != 'letters') {
+          expect(find.text(firstItem.wordAr), findsOneWidget);
+        } else {
+          expect(find.text('أَلِف'), findsNothing);
+        }
         expect(find.text('🔊  Play Audio'), findsOneWidget);
       }
 
@@ -275,9 +279,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Check Arabic labels
+      // Check Arabic-only letters display in Arabic RTL mode
       expect(find.text('أَلِف'), findsOneWidget);
-      expect(find.text('Letter A'), findsOneWidget);
+      expect(find.text('Letter A'), findsNothing);
       expect(find.text('🔊  استمع للنطق'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());

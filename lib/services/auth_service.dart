@@ -11,13 +11,15 @@ class AuthenticationService {
   AuthenticationService({FirebaseAuth? firebaseAuth})
       : _customAuth = firebaseAuth;
 
-  bool get _isFirebaseAvailable {
+  bool get isFirebaseAvailable {
     try {
       return Firebase.apps.isNotEmpty;
     } catch (_) {
       return false;
     }
   }
+
+  bool get _isFirebaseAvailable => isFirebaseAvailable;
 
   FirebaseAuth? get _auth {
     final custom = _customAuth;
@@ -75,7 +77,7 @@ class AuthenticationService {
             password: password.trim(),
           )
           .timeout(
-            const Duration(seconds: 4),
+            const Duration(seconds: 12),
             onTimeout: () => throw const AuthException(
               message: 'Authentication request timed out.',
               code: 'network-request-failed',
@@ -117,7 +119,7 @@ class AuthenticationService {
             password: password.trim(),
           )
           .timeout(
-            const Duration(seconds: 4),
+            const Duration(seconds: 12),
             onTimeout: () => throw const AuthException(
               message: 'Registration request timed out.',
               code: 'network-request-failed',

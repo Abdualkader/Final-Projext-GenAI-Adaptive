@@ -58,6 +58,8 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
   bool _isLockingInput = false;
   late String _sessionId;
   DateTime? _gameStartTime;
+  bool _hasInitialized = false;
+  bool? _loadedIsArabic;
 
   @override
   void initState() {
@@ -67,8 +69,20 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
     _quizRepository = widget.quizRepository ?? BaseQuizRepository();
     _audioService = widget.audioService ?? AudioService();
     _sessionId = 'match_game_${DateTime.now().millisecondsSinceEpoch}';
+  }
 
-    _startNewGameRound();
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final isAr = AppLocalizations.of(context).isArabic;
+    final langChanged = _hasInitialized &&
+        _loadedIsArabic != isAr &&
+        (widget.categoryId == 'letters' || widget.categoryId == 'all');
+    if (!_hasInitialized || langChanged) {
+      _hasInitialized = true;
+      _loadedIsArabic = isAr;
+      _startNewGameRound();
+    }
   }
 
   @override
@@ -85,6 +99,7 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
   }
 
   Future<void> _startNewGameRound() async {
+    _sessionId = 'match_game_${DateTime.now().millisecondsSinceEpoch}';
     setState(() {
       _isLoading = true;
       _firstSelectedCardId = null;
@@ -100,11 +115,14 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
         ? auth!.selectedChild!.childId
         : widget.childId;
 
+    final isAr = AppLocalizations.of(context).isArabic;
+    _loadedIsArabic = isAr;
+
     try {
       final round = await _aiAdaptiveService.generateMatchingGameRound(
         categoryId: widget.categoryId,
         difficultyLevel: effectiveDiff,
-        preferredLanguage: 'ar',
+        preferredLanguage: isAr ? 'ar' : 'en',
       );
 
       if (mounted) {
@@ -595,41 +613,108 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
         imageVisual = _buildFallbackIcon(card);
       }
 
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(AppDimensions.radiusL - 2),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            imageVisual,
-            if (card.isMatched)
-              Positioned(
-                top: 10,
-                right: 10,
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black26,
-                        blurRadius: 6,
-                        offset: Offset(0, 2),
+      final isColorTile = rawUrl.startsWith('assets/images/color_') ||
+          const {
+            'red',
+            'blue',
+            'green',
+            'yellow',
+            'orange',
+            'purple',
+            'pink',
+            'brown',
+            'black',
+            'white',
+          }.contains(card.pairId.toLowerCase());
+      final Widget tileContent = isColorTile
+          ? Container(
+              color: Colors.white,
+              padding: const EdgeInsets.all(14),
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: AppColors.borderMedium,
+                        width: 2,
                       ),
-                    ],
-                  ),
-                  child: const Icon(
-                    Icons.check_circle_rounded,
-                    color: Color(0xFF10B981),
-                    size: 26,
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: imageVisual,
+                    ),
                   ),
                 ),
               ),
-          ],
+            )
+          : imageVisual;
+      return Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppDimensions.radiusL - 1),
+          border: Border.all(color: AppColors.borderLight, width: 1.5),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(AppDimensions.radiusL - 2),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              tileContent,
+              if (card.isMatched)
+                Positioned(
+                  top: 10,
+                  right: 10,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black26,
+                          blurRadius: 6,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.check_circle_rounded,
+                      color: Color(0xFF10B981),
+                      size: 26,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       );
     } else {
-      // Bilingual Word Card
+      // Bilingual Word Card (Language-specific for Letters)
+      if (widget.categoryId == 'letters' || MockDataRepository.isLetterId(card.pairId)) {
+        final label = MockDataRepository.isEnglishLetterId(card.pairId)
+            ? card.wordEn
+            : card.localizedLabel(isArabic);
+        return Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+                color: AppColors.primaryBlue,
+              ),
+              textAlign: TextAlign.center,
+              textDirection: isArabic ? TextDirection.rtl : TextDirection.ltr,
+            ),
+            if (card.isMatched) ...[
+              const SizedBox(height: 6),
+              const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 18),
+            ],
+          ],
+        );
+      }
       return Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -663,6 +748,25 @@ class _MatchingGameScreenState extends State<MatchingGameScreen> {
   }
 
   Widget _buildFallbackIcon(MatchingCard card) {
+    if (MockDataRepository.isLetterId(card.pairId)) {
+      final glyph = MockDataRepository.getLetterGlyph(
+        card.pairId,
+        fallback: card.wordAr,
+      );
+      return Container(
+        color: card.accentColor.withOpacity(0.08),
+        child: Center(
+          child: Text(
+            glyph,
+            style: TextStyle(
+              fontSize: 52,
+              fontWeight: FontWeight.w900,
+              color: card.accentColor,
+            ),
+          ),
+        ),
+      );
+    }
     return Container(
       color: card.accentColor.withOpacity(0.08),
       child: Center(

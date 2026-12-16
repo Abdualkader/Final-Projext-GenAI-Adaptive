@@ -30,4 +30,5 @@ class AppDimensions {
   // Web Layout Max Width
   static const double maxContentWidth = 720.0;
   static const double maxTabletWidth = 960.0;
+  static const double maxWebWidth = 1240.0;
 }

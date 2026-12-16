@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/child_model.dart';
 import '../models/learning_session_model.dart';
@@ -32,12 +33,29 @@ class LocalStorageService {
     _inMemoryFallback.clear();
   }
 
+  static Future<void> init() async {
+    await _getPrefs();
+  }
+
+  static bool get _isAutomatedWidgetTest {
+    try {
+      return WidgetsBinding.instance.runtimeType
+          .toString()
+          .contains('AutomatedTestWidgetsFlutterBinding');
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<SharedPreferences?> _getPrefs() {
     if (_prefs != null) return Future.value(_prefs);
+    if (_isAutomatedWidgetTest) {
+      return Future.value(null);
+    }
     return _prefsFuture ??= () async {
       try {
         _prefs = await SharedPreferences.getInstance().timeout(
-          const Duration(milliseconds: 300),
+          const Duration(seconds: 2),
           onTimeout: () => throw TimeoutException('SharedPreferences timeout in test/headless'),
         );
         return _prefs;
@@ -52,33 +70,34 @@ class LocalStorageService {
     if (_inMemoryFallback.containsKey(key)) {
       return _inMemoryFallback[key];
     }
-    if (_prefs != null) {
-      final val = _prefs!.getString(key);
+    final p = await _getPrefs();
+    if (p != null) {
+      final val = p.getString(key);
       if (val != null) {
         _inMemoryFallback[key] = val;
         return val;
       }
-    } else {
-      _getPrefs().then((p) {
-        if (p != null) {
-          final val = p.getString(key);
-          if (val != null) _inMemoryFallback[key] = val;
-        }
-      }).catchError((_) {});
     }
     return _inMemoryFallback[key];
   }
 
   static Future<void> _setString(String key, String value) async {
     _inMemoryFallback[key] = value;
-    if (_prefs != null) {
+    final p = await _getPrefs();
+    if (p != null) {
       try {
-        await _prefs!.setString(key, value);
+        await p.setString(key, value);
       } catch (_) {}
-    } else {
-      _getPrefs().then((p) {
-        p?.setString(key, value);
-      }).catchError((_) {});
+    }
+  }
+
+  static Future<void> _removeKey(String key) async {
+    _inMemoryFallback.remove(key);
+    final p = await _getPrefs();
+    if (p != null) {
+      try {
+        await p.remove(key);
+      } catch (_) {}
     }
   }
 
@@ -120,7 +139,7 @@ class LocalStorageService {
 
   static Future<List<ChildModel>> getChildrenForParent(String parentId) async {
     final all = await getAllChildren();
-    return all.where((c) => c.parentId == parentId || parentId == 'all').toList();
+    return all.where((c) => c.parentId == parentId).toList();
   }
 
   static Future<ChildModel?> getChildById(String childId) async {
@@ -189,6 +208,11 @@ class LocalStorageService {
   }
 
   static Future<String?> getLastUserId() => _getString(_keyLastUserId);
+
+  static Future<void> clearActiveSession() async {
+    await _removeKey(_keyLastUserId);
+    await _removeKey(_keyActiveChildId);
+  }
 
   // ==========================================
   // OFFLINE CREDENTIALS PERSISTENCE

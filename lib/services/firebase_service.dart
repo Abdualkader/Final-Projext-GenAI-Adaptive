@@ -58,10 +58,10 @@ class FirebaseService {
         'lastVerified': timestamp,
         'platform': kIsWeb ? 'Web' : 'Mobile',
         'status': 'online',
-      });
+      }).timeout(const Duration(seconds: 8));
 
       // Read back test document
-      final snapshot = await testRef.get();
+      final snapshot = await testRef.get().timeout(const Duration(seconds: 8));
       if (snapshot.exists && snapshot.data()?['status'] == 'online') {
         return {
           'status': 'success',

@@ -11,8 +11,6 @@ import '../../screens/parent/child_selection_screen.dart';
 import '../../screens/parent/login_screen.dart';
 import '../../screens/parent/progress_dashboard_screen.dart';
 import '../../screens/parent/settings_screen.dart';
-import '../../repositories/mock_data_repository.dart';
-import '../../models/quiz_question_model.dart';
 import 'app_routes.dart';
 import 'route_guard.dart';
 
@@ -64,30 +62,23 @@ class AppRouter {
 
       case AppRoutes.childQuiz:
         String categoryId = 'animals';
-        bool fullQuiz = false;
         bool useAi = false;
-        int? count;
+        int count = 5;
         if (settings.arguments is String) {
           categoryId = settings.arguments as String;
         } else if (settings.arguments is Map) {
           final map = settings.arguments as Map;
           categoryId = (map['categoryId'] as String?) ?? 'animals';
-          fullQuiz = (map['full'] as bool?) ?? false;
           useAi = (map['useAi'] as bool?) ?? false;
-          count = map['count'] as int?;
+          count = (map['count'] as int?) ?? 5;
         }
-
-        final List<QuizQuestionModel>? questions = (!useAi &&
-                (fullQuiz || (count != null && count > 1)))
-            ? MockDataRepository.getQuizQuestionsForCategory(categoryId,
-                count: count ?? 5)
-            : null;
 
         return MaterialPageRoute(
           settings: settings,
           builder: (_) => QuizScreen(
             categoryId: categoryId,
-            questions: questions,
+            questionCount: count,
+            shuffle: true,
             useAi: useAi,
           ),
         );

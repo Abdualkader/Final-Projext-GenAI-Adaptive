@@ -137,25 +137,24 @@ class BaseProgressRepository implements ProgressRepository {
     String childId, {
     int limit = 30,
   }) async {
-    try {
-      final snapshot = await _firestoreService.queryCollection(
-        FirebaseCollections.progressRecords,
-        whereEquals: {'childId': childId},
-        orderByField: 'date',
-        descending: true,
-        limit: limit,
-      );
-      if (snapshot.docs.isNotEmpty) {
+    if (_firestoreService.isFirebaseAvailable) {
+      try {
+        final snapshot = await _firestoreService.queryCollection(
+          FirebaseCollections.progressRecords,
+          whereEquals: {'childId': childId},
+        );
         final list = snapshot.docs
             .map((doc) => ProgressRecordModel.fromMap(doc.data(), id: doc.id))
-            .toList();
-        for (final p in list) {
+            .toList()
+          ..sort((a, b) => b.date.compareTo(a.date));
+        final trimmed = list.take(limit).toList();
+        for (final p in trimmed) {
           await LocalStorageService.saveProgressRecord(p);
         }
-        return list;
+        return trimmed;
+      } catch (e) {
+        debugPrint('ProgressRepository.getProgressRecordsForChild Firestore warning: $e');
       }
-    } catch (_) {
-      // Fallback
     }
 
     final localRecords = await LocalStorageService.getProgressRecordsForChild(childId);
@@ -169,6 +168,34 @@ class BaseProgressRepository implements ProgressRepository {
 
     final merged = map.values.toList()..sort((a, b) => b.date.compareTo(a.date));
     return merged.take(limit).toList();
+  }
+
+  /// Resolves canonical vocabulary item ID from a raw quiz/game questionId.
+  String _resolveCanonicalItemId(String questionId, Map<String, String> vocabCatMap) {
+    if (vocabCatMap.containsKey(questionId)) return questionId;
+    final lower = questionId.toLowerCase();
+    for (final vocabId in vocabCatMap.keys) {
+      if (lower.endsWith('_$vocabId') || lower.contains('_${vocabId}_')) {
+        return vocabId;
+      }
+    }
+    return questionId;
+  }
+
+  /// Resolves category ID for a quiz/game questionId.
+  String? _resolveCategoryForQuestionId(String questionId, Map<String, String> vocabCatMap) {
+    final canonicalId = _resolveCanonicalItemId(questionId, vocabCatMap);
+    final direct = vocabCatMap[canonicalId]?.toLowerCase();
+    if (direct != null && direct.isNotEmpty) return direct;
+
+    final lower = questionId.toLowerCase();
+    if (MockDataRepository.isLetterId(lower) || lower.contains('letter')) {
+      return 'letters';
+    }
+    if (lower.contains('animal')) return 'animals';
+    if (lower.contains('colour') || lower.contains('color')) return 'colours';
+    if (lower.contains('number')) return 'numbers';
+    return null;
   }
 
 
@@ -196,7 +223,7 @@ class BaseProgressRepository implements ProgressRepository {
     final itemQuizTotal = <String, int>{};
 
     for (final q in allQuizzes) {
-      final qId = q.questionId;
+      final qId = _resolveCanonicalItemId(q.questionId, vocabCategoryMap);
       itemQuizTotal[qId] = (itemQuizTotal[qId] ?? 0) + 1;
       if (q.isCorrect) {
         itemQuizCorrect[qId] = (itemQuizCorrect[qId] ?? 0) + 1;
@@ -257,12 +284,16 @@ class BaseProgressRepository implements ProgressRepository {
 
     if (categoryFilter != 'all') {
       final allVocab = await _vocabularyRepository.getVocabularyItems();
+      final vocabCatMap = <String, String>{
+        for (final v in allVocab) v.id: v.categoryId,
+      };
       final cat = categoryFilter.toLowerCase();
-      final catItemIds = allVocab
-          .where((v) => v.categoryId.toLowerCase() == cat || (cat == 'colors' && v.categoryId == 'colours') || (cat == 'colours' && v.categoryId == 'colors'))
-          .map((v) => v.id)
-          .toSet();
-      quizzes = quizzes.where((q) => catItemIds.contains(q.questionId)).toList();
+      quizzes = quizzes.where((q) {
+        final itemCat = _resolveCategoryForQuestionId(q.questionId, vocabCatMap) ?? '';
+        return itemCat == cat ||
+            (cat == 'colors' && itemCat == 'colours') ||
+            (cat == 'colours' && itemCat == 'colors');
+      }).toList();
     }
 
     if (quizzes.isEmpty) {
@@ -323,8 +354,8 @@ class BaseProgressRepository implements ProgressRepository {
 
     // Task 10: If a child has no learning history at all
     if (allSessions.isEmpty && allQuizzes.isEmpty) {
-      if (childId == 'child_adam') {
-        // Fallback for default sample student in backward-compatible tests
+      if (childId == 'child_adam' && !_firestoreService.isFirebaseAvailable) {
+        // Fallback for default sample student in offline backward-compatible tests
         return MockDataRepository.getSampleProgress();
       }
       return StudentProgressModel.empty(
@@ -382,7 +413,7 @@ class BaseProgressRepository implements ProgressRepository {
       }).toList();
 
       filteredQuizzes = filteredQuizzes.where((q) {
-        final qCat = vocabCatMap[q.questionId]?.toLowerCase() ?? '';
+        final qCat = _resolveCategoryForQuestionId(q.questionId, vocabCatMap) ?? '';
         return qCat == cat || (cat == 'colors' && qCat == 'colours') || (cat == 'colours' && qCat == 'colors');
       }).toList();
     }
@@ -419,7 +450,7 @@ class BaseProgressRepository implements ProgressRepository {
     for (final def in categoriesDef) {
       final key = def['key'] as String;
       final catQuizzes = allQuizzes.where((q) {
-        final cat = vocabCatMap[q.questionId]?.toLowerCase();
+        final cat = _resolveCategoryForQuestionId(q.questionId, vocabCatMap);
         return cat == key || (key == 'colors' && cat == 'colours');
       }).toList();
 

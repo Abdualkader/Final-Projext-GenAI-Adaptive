@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import '../models/matching_game_model.dart';
@@ -59,10 +60,22 @@ class BaseAiAdaptiveService implements AiAdaptiveService {
     return functions ?? FirebaseFunctions.instanceFor(region: 'us-central1');
   }
 
+  static final Map<String, List<String>> _recentQuizTargetsByCategory = {};
+  static final Map<String, List<String>> _lastQuizSequenceByCategory = {};
+  static final Map<String, List<String>> _recentMatchPairsByCategory = {};
+
+  @visibleForTesting
+  static void resetRotationHistoryForTesting() {
+    _recentQuizTargetsByCategory.clear();
+    _lastQuizSequenceByCategory.clear();
+    _recentMatchPairsByCategory.clear();
+  }
+
   // Canonical Whitelisted Educational Vocabulary Domain for Children with ASD (Task 13)
   static const Map<String, List<String>> allowedCategoryVocabulary = {
-    'animals': ['cat', 'dog', 'bird', 'cow', 'lion', 'elephant'],
-    'colors': ['red', 'blue', 'green', 'yellow', 'orange', 'purple'],
+    'animals': ['cat', 'dog', 'rabbit', 'bird', 'cow', 'lion', 'elephant', 'fish'],
+    'colors': ['red', 'blue', 'green', 'yellow', 'orange', 'purple', 'pink', 'brown', 'black', 'white'],
+    'colours': ['red', 'blue', 'green', 'yellow', 'orange', 'purple', 'pink', 'brown', 'black', 'white'],
     'numbers': [
       'one', 'two', 'three', 'four', 'five',
       'six', 'seven', 'eight', 'nine', 'ten',
@@ -72,8 +85,26 @@ class BaseAiAdaptiveService implements AiAdaptiveService {
       'daal', 'thaal', 'raa', 'zaay', 'seen', 'sheen', 'saad', 'daad',
       'ttaa', 'zhaa', 'ayn', 'ghayn', 'faa', 'qaaf', 'kaaf', 'laam',
       'meem', 'noon', 'hhaa', 'waaw', 'yaa',
+      'en_a', 'en_b', 'en_c', 'en_d', 'en_e', 'en_f', 'en_g', 'en_h',
+      'en_i', 'en_j', 'en_k', 'en_l', 'en_m', 'en_n', 'en_o', 'en_p',
+      'en_q', 'en_r', 'en_s', 'en_t', 'en_u', 'en_v', 'en_w', 'en_x',
+      'en_y', 'en_z',
     ],
   };
+
+  static String _normalizeForCloud(String categoryId) {
+    final lower = categoryId.toLowerCase();
+    if (lower == 'colours') return 'colors';
+    if (lower == 'mixed') return 'all';
+    return lower;
+  }
+
+  static String _normalizeForRepo(String categoryId) {
+    final lower = categoryId.toLowerCase();
+    if (lower == 'colors') return 'colours';
+    if (lower == 'mixed') return 'all';
+    return lower;
+  }
 
   @override
   Future<QuizQuestionModel> generateExercise({
@@ -88,16 +119,17 @@ class BaseAiAdaptiveService implements AiAdaptiveService {
     // Task 8: Clamped difficulty boundaries
     final clampedDifficulty = difficultyLevel.clamp(1, 3);
     final normalizedLang = preferredLanguage == 'ar' ? 'ar' : 'en';
+    final cloudCategory = _normalizeForCloud(categoryId);
 
     // 1. Try Direct OpenRouter with Free Model if API Key configured
     if (_openRouterService.hasApiKey) {
       try {
-        final allowedList = allowedCategoryVocabulary[categoryId] ??
+        final allowedList = allowedCategoryVocabulary[cloudCategory] ??
             allowedCategoryVocabulary['animals']!;
         final vocabDesc = allowedList.join(', ');
 
         final openRouterData = await _openRouterService.generateQuizExerciseJson(
-          categoryId: categoryId,
+          categoryId: cloudCategory,
           difficultyLevel: clampedDifficulty,
           preferredLanguage: normalizedLang,
           exerciseType: exerciseType,
@@ -117,48 +149,50 @@ class BaseAiAdaptiveService implements AiAdaptiveService {
       }
     }
 
-    // 2. Try Firebase Cloud Functions v2
-    try {
-      // Task 14: Privacy - Transmit only non-identifying educational context
-      final payload = <String, dynamic>{
-        'categoryId': categoryId,
-        'difficultyLevel': clampedDifficulty,
-        'preferredLanguage': normalizedLang,
-        'exerciseType': exerciseType,
-        'recentAccuracy': recentAccuracy,
-      };
-
-      // Attempt primary function name, with automatic alias fallback
-      HttpsCallable callable;
+    // 2. Try Firebase Cloud Functions v2 (skip if 'all' since cloud function expects a single category)
+    if (cloudCategory != 'all') {
       try {
-        callable = _functionsInstance.httpsCallable('generateAdaptiveExercise');
-      } catch (_) {
-        callable = _functionsInstance.httpsCallable('generateAdaptiveQuiz');
-      }
+        // Task 14: Privacy - Transmit only non-identifying educational context
+        final payload = <String, dynamic>{
+          'categoryId': cloudCategory,
+          'difficultyLevel': clampedDifficulty,
+          'preferredLanguage': normalizedLang,
+          'exerciseType': exerciseType,
+          'recentAccuracy': recentAccuracy,
+        };
 
-      final response = await callable.call(payload).timeout(
-        timeout,
-        onTimeout: () {
-          throw TimeoutException('AI exercise generation timed out (${timeout.inSeconds}s)');
-        },
-      );
-
-      final rawData = response.data;
-      if (rawData is Map) {
-        final dataMap = Map<String, dynamic>.from(rawData);
-
-        // Task 5: Validate response format, choices count, and curriculum domain
-        if (validateExerciseData(dataMap)) {
-          return _mapToQuizQuestionModel(dataMap, categoryId, clampedDifficulty);
-        } else {
-          debugPrint(
-            'BaseAiAdaptiveService: Server returned invalid exercise schema. Activating fallback.',
-          );
+        // Attempt primary function name, with automatic alias fallback
+        HttpsCallable callable;
+        try {
+          callable = _functionsInstance.httpsCallable('generateAdaptiveExercise');
+        } catch (_) {
+          callable = _functionsInstance.httpsCallable('generateAdaptiveQuiz');
         }
+
+        final response = await callable.call(payload).timeout(
+          timeout,
+          onTimeout: () {
+            throw TimeoutException('AI exercise generation timed out (${timeout.inSeconds}s)');
+          },
+        );
+
+        final rawData = response.data;
+        if (rawData is Map) {
+          final dataMap = Map<String, dynamic>.from(rawData);
+
+          // Task 5: Validate response format, choices count, and curriculum domain
+          if (validateExerciseData(dataMap)) {
+            return _mapToQuizQuestionModel(dataMap, categoryId, clampedDifficulty);
+          } else {
+            debugPrint(
+              'BaseAiAdaptiveService: Server returned invalid exercise schema. Activating fallback.',
+            );
+          }
+        }
+      } catch (e) {
+        // Task 15 & 16: Safe error handling and fallback activation (no sensitive data logged)
+        debugPrint('BaseAiAdaptiveService: AI unavailable or encountered notice ($e). Activating verified fallback.');
       }
-    } catch (e) {
-      // Task 15 & 16: Safe error handling and fallback activation (no sensitive data logged)
-      debugPrint('BaseAiAdaptiveService: AI unavailable or encountered notice ($e). Activating verified fallback.');
     }
 
     // 3. Task 6: Predefined verified fallback mechanism with varied index
@@ -175,9 +209,15 @@ class BaseAiAdaptiveService implements AiAdaptiveService {
     required String categoryId,
     required int difficultyLevel,
     required String preferredLanguage,
+    Set<String> excludeIds = const {},
   }) async {
     final clampedDifficulty = difficultyLevel.clamp(1, 3);
+    final repoCat = _normalizeForRepo(categoryId);
     final isArabic = preferredLanguage == 'ar';
+    final historyKey = (!isArabic && (repoCat == 'letters' || repoCat == 'all'))
+        ? '${repoCat}_en'
+        : repoCat;
+    final random = Random();
 
     // Difficulty determines number of pairs:
     // Level 1 (Easy): 2 pairs (4 cards total) - gentle sensory footprint
@@ -185,23 +225,36 @@ class BaseAiAdaptiveService implements AiAdaptiveService {
     // Level 3 (Hard): 4 pairs (8 cards total)
     final pairCount = clampedDifficulty == 1 ? 2 : (clampedDifficulty == 2 ? 3 : 4);
 
-    List<VocabularyItemModel> pool = [];
-    try {
-      pool = await _vocabularyRepository.getVocabularyForCategory(categoryId);
-    } catch (_) {}
+    final pool = await _loadFullPool(categoryId, isArabic: isArabic);
+    final recentIds = <String>{
+      ...(_recentMatchPairsByCategory[historyKey] ?? const []),
+      ...excludeIds,
+    };
 
-    if (pool.isEmpty) {
-      pool = MockDataRepository.getVocabularyForCategory(categoryId);
+    // Prioritize items matching difficulty and not recently played, then expand to full pool for variety
+    List<VocabularyItemModel> rankPool(List<VocabularyItemModel> list) {
+      final matching = list.where((item) => item.difficultyLevel <= clampedDifficulty).toList()
+        ..shuffle(random);
+      final others = list.where((item) => item.difficultyLevel > clampedDifficulty).toList()
+        ..shuffle(random);
+      return [...matching, ...others];
     }
 
-    // Filter items matching or below current difficulty
-    var candidates = pool.where((item) => item.difficultyLevel <= clampedDifficulty).toList();
-    if (candidates.length < pairCount) {
-      candidates = List.from(pool);
-    }
-    candidates.shuffle();
+    final unseen = rankPool(pool.where((i) => !recentIds.contains(i.id)).toList());
+    final seen = rankPool(pool.where((i) => recentIds.contains(i.id)).toList());
+    final ordered = [...unseen, ...seen];
 
-    final selectedItems = candidates.take(pairCount).toList();
+    final selectedItems = ordered.take(pairCount).toList();
+    final updatedRecent = <String>{
+      ...(_recentMatchPairsByCategory[historyKey] ?? const []),
+      ...selectedItems.map((e) => e.id),
+    }.toList();
+    if (updatedRecent.length >= pool.length) {
+      _recentMatchPairsByCategory[historyKey] = selectedItems.map((e) => e.id).toList();
+    } else {
+      _recentMatchPairsByCategory[historyKey] = updatedRecent;
+    }
+
     final cards = <MatchingCard>[];
 
     for (final item in selectedItems) {
@@ -237,7 +290,7 @@ class BaseAiAdaptiveService implements AiAdaptiveService {
       );
     }
 
-    cards.shuffle();
+    cards.shuffle(random);
 
     final promptEn = clampedDifficulty == 1
         ? 'Find matching pairs of words and pictures!'
@@ -257,6 +310,83 @@ class BaseAiAdaptiveService implements AiAdaptiveService {
     );
   }
 
+  Future<List<VocabularyItemModel>> _loadFullPool(
+    String categoryId, {
+    bool? isArabic,
+  }) async {
+    final repoCat = _normalizeForRepo(categoryId);
+    final Map<String, VocabularyItemModel> poolMap = {};
+    try {
+      final fetched = repoCat == 'all'
+          ? await _vocabularyRepository.getVocabularyItems(isArabic: isArabic)
+          : await _vocabularyRepository.getVocabularyForCategory(
+              repoCat,
+              isArabic: isArabic,
+            );
+      for (final item in fetched) {
+        if (item.categoryId == 'letters' && isArabic != null) {
+          final matches = isArabic
+              ? !MockDataRepository.isEnglishLetterId(item.id)
+              : MockDataRepository.isEnglishLetterId(item.id);
+          if (!matches) continue;
+        }
+        poolMap[item.id] = item;
+      }
+    } catch (_) {}
+
+    for (final item in MockDataRepository.getVocabularyForCategory(
+      repoCat,
+      isArabic: isArabic,
+    )) {
+      poolMap.putIfAbsent(item.id, () => item);
+    }
+    return poolMap.values.toList();
+  }
+
+  List<VocabularyItemModel> _selectDistinctSessionTargets({
+    required String categoryKey,
+    required List<VocabularyItemModel> pool,
+    required int difficultyLevel,
+    required int count,
+    required Random random,
+  }) {
+    final recentIds = List<String>.from(_recentQuizTargetsByCategory[categoryKey] ?? const []);
+    final lastSeq = _lastQuizSequenceByCategory[categoryKey] ?? const [];
+
+    List<VocabularyItemModel> prioritizeDifficulty(List<VocabularyItemModel> list) {
+      final within = list.where((i) => i.difficultyLevel <= difficultyLevel).toList()..shuffle(random);
+      final above = list.where((i) => i.difficultyLevel > difficultyLevel).toList()..shuffle(random);
+      return [...within, ...above];
+    }
+
+    final unseen = prioritizeDifficulty(pool.where((i) => !recentIds.contains(i.id)).toList());
+    final seenEarlier = prioritizeDifficulty(
+      pool.where((i) => recentIds.contains(i.id) && !lastSeq.contains(i.id)).toList(),
+    );
+    final veryRecent = prioritizeDifficulty(pool.where((i) => lastSeq.contains(i.id)).toList());
+
+    final ordered = [...unseen, ...seenEarlier, ...veryRecent];
+    var targets = ordered.take(min(count, ordered.length)).toList();
+
+    if (targets.length > 1 && lastSeq.length == targets.length) {
+      final currentSeq = targets.map((e) => e.id).toList();
+      final identical = List.generate(currentSeq.length, (i) => currentSeq[i] == lastSeq[i]).every((e) => e);
+      if (identical) {
+        targets = [...targets.sublist(1), targets.first];
+      }
+    }
+
+    final updatedRecent = <String>{...recentIds, ...targets.map((e) => e.id)}.toList();
+    if (updatedRecent.length >= pool.length) {
+      _recentQuizTargetsByCategory[categoryKey] = targets.map((e) => e.id).toList();
+    } else {
+      _recentQuizTargetsByCategory[categoryKey] = updatedRecent;
+    }
+    _lastQuizSequenceByCategory[categoryKey] = targets.map((e) => e.id).toList();
+
+    return targets;
+  }
+
   @override
   Future<List<QuizQuestionModel>> generateAdaptiveQuizSession({
     required String categoryId,
@@ -265,6 +395,21 @@ class BaseAiAdaptiveService implements AiAdaptiveService {
     int count = 5,
     double recentAccuracy = 0.75,
   }) async {
+    final random = Random();
+    final repoCat = _normalizeForRepo(categoryId);
+    final isArabic = preferredLanguage == 'ar';
+    final historyKey = (!isArabic && (repoCat == 'letters' || repoCat == 'all'))
+        ? '${repoCat}_en'
+        : repoCat;
+    final pool = await _loadFullPool(categoryId, isArabic: isArabic);
+    final sessionTargets = _selectDistinctSessionTargets(
+      categoryKey: historyKey,
+      pool: pool,
+      difficultyLevel: difficultyLevel,
+      count: count,
+      random: random,
+    );
+
     final List<QuizQuestionModel> questions = [];
     final exerciseTypes = [
       'identify_item',
@@ -273,40 +418,129 @@ class BaseAiAdaptiveService implements AiAdaptiveService {
       'choose_between_items',
     ];
 
+    final bool shouldAttemptAi = _openRouterService.hasApiKey;
+
     for (int i = 0; i < count; i++) {
       final type = exerciseTypes[i % exerciseTypes.length];
-      QuizQuestionModel q;
-      try {
-        q = await generateExercise(
-          categoryId: categoryId,
-          difficultyLevel: difficultyLevel,
-          preferredLanguage: preferredLanguage,
-          exerciseType: type,
-          recentAccuracy: recentAccuracy,
-          fallbackIndex: i,
-        );
+      final target = i < sessionTargets.length ? sessionTargets[i] : null;
+      QuizQuestionModel? q;
 
-        // Ensure questions in the session test unique vocabulary items
-        if (questions.any((existing) => existing.correctChoiceId == q.correctChoiceId)) {
-          q = await _generateFallbackExercise(
+      if (shouldAttemptAi && !(repoCat == 'letters' && !isArabic)) {
+        try {
+          final aiCandidate = await generateExercise(
             categoryId: categoryId,
             difficultyLevel: difficultyLevel,
             preferredLanguage: preferredLanguage,
-            targetIndex: i,
+            exerciseType: type,
+            recentAccuracy: recentAccuracy,
+            fallbackIndex: i,
           );
-        }
-      } catch (_) {
-        q = await _generateFallbackExercise(
-          categoryId: categoryId,
-          difficultyLevel: difficultyLevel,
-          preferredLanguage: preferredLanguage,
-          targetIndex: i,
-        );
+          if (!questions.any((existing) => existing.correctChoiceId == aiCandidate.correctChoiceId)) {
+            q = aiCandidate;
+          }
+        } catch (_) {}
       }
-      questions.add(q);
+
+      q ??= target != null
+          ? _buildQuestionFromTarget(
+              target: target,
+              pool: pool,
+              difficultyLevel: difficultyLevel,
+              random: random,
+              index: i,
+            )
+          : await _generateFallbackExercise(
+              categoryId: categoryId,
+              difficultyLevel: difficultyLevel,
+              preferredLanguage: preferredLanguage,
+              targetIndex: i,
+            );
+
+      // Ensure choices are always shuffled so the correct answer is not always Card 1
+      final shuffledChoices = List<QuizChoice>.from(q.choices)..shuffle(random);
+      questions.add(q.copyWith(choices: shuffledChoices));
+    }
+
+    // Guarantee correct answer is NOT stuck at index 0 for every question in the session
+    if (questions.length >= 2 &&
+        questions.every((q) => q.choices.isNotEmpty && q.choices.first.id == q.correctChoiceId)) {
+      for (int i = 0; i < questions.length; i++) {
+        final swapIdx = (i % 2) + 1;
+        if (swapIdx < questions[i].choices.length) {
+          final updatedChoices = List<QuizChoice>.from(questions[i].choices);
+          final temp = updatedChoices[0];
+          updatedChoices[0] = updatedChoices[swapIdx];
+          updatedChoices[swapIdx] = temp;
+          questions[i] = questions[i].copyWith(choices: updatedChoices);
+        }
+      }
     }
 
     return questions;
+  }
+
+  QuizQuestionModel _buildQuestionFromTarget({
+    required VocabularyItemModel target,
+    required List<VocabularyItemModel> pool,
+    required int difficultyLevel,
+    required Random random,
+    required int index,
+  }) {
+    final sameCatDistractors = pool
+        .where((item) => item.id != target.id && item.categoryId == target.categoryId)
+        .toList()
+      ..shuffle(random);
+    final distractors = <VocabularyItemModel>[...sameCatDistractors.take(2)];
+
+    if (distractors.length < 2) {
+      final anyDistractors = pool
+          .where((item) => item.id != target.id && !distractors.any((d) => d.id == item.id))
+          .toList()
+        ..shuffle(random);
+      distractors.addAll(anyDistractors.take(2 - distractors.length));
+    }
+
+    if (distractors.length < 2) {
+      final fallbackPool = MockDataRepository.getVocabularyForCategory('all')
+          .where((item) => item.id != target.id && !distractors.any((d) => d.id == item.id))
+          .toList()
+        ..shuffle(random);
+      distractors.addAll(fallbackPool.take(2 - distractors.length));
+    }
+
+    final choices = <VocabularyItemModel>[target, ...distractors.take(2)]
+        .map((item) => QuizChoice(
+              id: item.id,
+              labelEn: item.wordEn,
+              labelAr: item.wordAr,
+              imageUrl: item.imageUrl,
+              icon: _resolveIcon(item.id),
+              accentColor: _resolveColor(item.id),
+              vocabularyItem: item,
+            ))
+        .toList()
+      ..shuffle(random);
+
+    final lowerEn = target.wordEn.toLowerCase();
+    final promptEn = (lowerEn.startsWith('letter ') || lowerEn.startsWith('number '))
+        ? 'Where is ${target.wordEn}?'
+        : (target.categoryId == 'colours' || target.categoryId == 'colors'
+            ? 'Which one is ${target.wordEn}?'
+            : 'Where is the ${target.wordEn}?');
+    final promptAr = (target.categoryId == 'colours' || target.categoryId == 'colors')
+        ? 'أين اللون ال${target.wordAr}؟'
+        : 'أين ${target.wordAr}؟';
+
+    return QuizQuestionModel(
+      id: 'ai_${target.categoryId}_${target.id}_$index',
+      promptEn: promptEn,
+      promptAr: promptAr,
+      correctChoiceId: target.id,
+      choices: choices,
+      categoryId: target.categoryId,
+      difficultyLevel: difficultyLevel,
+      targetItem: target,
+    );
   }
 
   /// Validates AI response according to strict autism-friendly educational criteria (Task 5 & 13):
@@ -378,11 +612,12 @@ class BaseAiAdaptiveService implements AiAdaptiveService {
         id: id,
         labelEn: labelEn,
         labelAr: labelAr,
-        imageUrl: 'assets/images/vocabulary/$id.png',
+        imageUrl: MockDataRepository.getImagePathForId(id),
         icon: itemIcon,
         accentColor: itemColor,
       );
-    }).toList();
+    }).toList()
+      ..shuffle(Random());
 
     final correctChoiceId = data['correctChoiceId'].toString();
 
@@ -397,63 +632,40 @@ class BaseAiAdaptiveService implements AiAdaptiveService {
     );
   }
 
-  /// Instant, deterministic fallback to local verified educational vocabulary (Task 6).
+  /// Instant, deterministic-safe fallback to local verified educational vocabulary (Task 6).
   Future<QuizQuestionModel> _generateFallbackExercise({
     required String categoryId,
     required int difficultyLevel,
     required String preferredLanguage,
     int targetIndex = 0,
   }) async {
+    final random = Random();
+    final isArabic = preferredLanguage == 'ar';
     try {
-      final List<VocabularyItemModel> pool;
-      if (categoryId == 'all' || categoryId == 'mixed') {
-        pool = await _vocabularyRepository.getVocabularyItems();
-      } else {
-        pool = await _vocabularyRepository.getVocabularyForCategory(categoryId);
-      }
+      final pool = await _loadFullPool(categoryId, isArabic: isArabic);
       if (pool.isNotEmpty) {
         final matched = pool.where((item) => item.difficultyLevel <= difficultyLevel).toList();
-        final candidateList = matched.isNotEmpty ? matched : pool;
+        final candidateList = matched.length >= 5 ? matched : pool;
         final target = candidateList[targetIndex % candidateList.length];
 
-        final otherItems = pool.where((item) => item.id != target.id).toList();
-        final selected = <VocabularyItemModel>[target];
-        for (final item in otherItems) {
-          if (selected.length < 3) {
-            selected.add(item);
-          }
-        }
-
-        if (selected.length >= 3) {
-          final choices = selected.take(3).map((item) {
-            return QuizChoice(
-              id: item.id,
-              labelEn: item.wordEn,
-              labelAr: item.wordAr,
-              imageUrl: item.imageUrl,
-              icon: _resolveIcon(item.id),
-              accentColor: _resolveColor(item.id),
-              vocabularyItem: item,
-            );
-          }).toList();
-
-          return QuizQuestionModel(
-            id: 'fallback_${categoryId}_${target.id}_$targetIndex',
-            promptEn: 'Where is the ${target.wordEn}?',
-            promptAr: 'أين ${target.wordAr}؟',
-            correctChoiceId: target.id,
-            choices: choices,
-            categoryId: categoryId,
-            difficultyLevel: difficultyLevel,
-            targetItem: target,
-          );
-        }
+        return _buildQuestionFromTarget(
+          target: target,
+          pool: pool,
+          difficultyLevel: difficultyLevel,
+          random: random,
+          index: targetIndex,
+        );
       }
     } catch (_) {
       // In-memory mock fallback
     }
 
-    final mockBank = MockDataRepository.getQuizQuestionsForCategory(categoryId, count: 5);
+    final mockBank = MockDataRepository.getQuizQuestionsForCategory(
+      categoryId,
+      count: 5,
+      shuffle: true,
+      isArabic: isArabic,
+    );
     return mockBank[targetIndex % mockBank.length];
   }
 
@@ -465,6 +677,7 @@ class BaseAiAdaptiveService implements AiAdaptiveService {
       case 'cat':
         return Icons.pets_rounded;
       case 'dog':
+      case 'rabbit':
         return Icons.cruelty_free_rounded;
       case 'bird':
         return Icons.flutter_dash_rounded;
@@ -474,12 +687,18 @@ class BaseAiAdaptiveService implements AiAdaptiveService {
         return Icons.shield_rounded;
       case 'elephant':
         return Icons.landscape_rounded;
+      case 'fish':
+        return Icons.set_meal_rounded;
       case 'red':
       case 'blue':
       case 'green':
       case 'yellow':
       case 'orange':
       case 'purple':
+      case 'pink':
+      case 'brown':
+      case 'black':
+      case 'white':
         return Icons.palette_rounded;
       case 'one':
       case 'two':
@@ -541,6 +760,14 @@ class BaseAiAdaptiveService implements AiAdaptiveService {
         return const Color(0xFFF97316);
       case 'purple':
         return const Color(0xFF8B5CF6);
+      case 'pink':
+        return const Color(0xFFEC4899);
+      case 'brown':
+        return const Color(0xFF92400E);
+      case 'black':
+        return const Color(0xFF18181B);
+      case 'white':
+        return const Color(0xFF64748B);
       default:
         return const Color(0xFF3B82F6);
     }

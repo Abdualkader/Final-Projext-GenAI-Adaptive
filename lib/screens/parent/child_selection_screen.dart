@@ -36,60 +36,52 @@ class ChildSelectionScreen extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final provider = _resolveAuthProvider(context, listen: true);
 
-    // Initial linked children profiles with ASD sensory badges
-    final children = <Map<String, dynamic>>[
-      {
-        'id': 'child_adam',
-        'name': 'Adam',
-        'age': 5,
-        'interest': l10n.isArabic ? 'يحب الحيوانات!' : 'Loves Animals!',
-        'color': AppColors.primaryBlue,
-        'icon': Icons.pets_rounded,
-        'accuracy': '78%',
-        'difficulty': 1,
-      },
-      {
-        'id': 'child_sara',
-        'name': 'Sara',
-        'age': 6,
-        'interest': l10n.isArabic ? 'تحب الألوان والرسم!' : 'Loves Colours & Drawing!',
-        'color': const Color(0xFFF59E0B),
-        'icon': Icons.palette_rounded,
-        'accuracy': '84%',
-        'difficulty': 2,
-      },
-      {
-        'id': 'child_omar',
-        'name': 'Omar',
-        'age': 5,
-        'interest': l10n.isArabic ? 'يحب الأرقام والتركيب!' : 'Loves Numbers & Puzzles!',
-        'color': const Color(0xFF10B981),
-        'icon': Icons.looks_one_rounded,
-        'accuracy': '82%',
-        'difficulty': 2,
-      },
+    // When AuthProvider is available, strictly display ONLY the children linked to this parent/educator.
+    // When pumped standalone in isolated widget tests (provider == null), provide sample preview profiles.
+    final List<ChildModel> resolvedChildren;
+    if (provider != null) {
+      resolvedChildren = provider.linkedChildren;
+    } else {
+      resolvedChildren = [
+        ChildModel(
+          childId: 'child_adam',
+          parentId: 'parent_default',
+          name: 'Adam',
+          birthDate: DateTime.now().subtract(const Duration(days: 365 * 5)),
+          currentDifficultyLevel: 1,
+          preferredLanguage: 'en',
+          createdAt: DateTime.now(),
+        ),
+        ChildModel(
+          childId: 'child_sara',
+          parentId: 'parent_default',
+          name: 'Sara',
+          birthDate: DateTime.now().subtract(const Duration(days: 365 * 6)),
+          currentDifficultyLevel: 2,
+          preferredLanguage: 'en',
+          createdAt: DateTime.now(),
+        ),
+        ChildModel(
+          childId: 'child_omar',
+          parentId: 'parent_default',
+          name: 'Omar',
+          birthDate: DateTime.now().subtract(const Duration(days: 365 * 5)),
+          currentDifficultyLevel: 2,
+          preferredLanguage: 'ar',
+          createdAt: DateTime.now(),
+        ),
+      ];
+    }
+
+    const avatarPalette = [
+      AppColors.primaryBlue,
+      Color(0xFFF59E0B),
+      Color(0xFF10B981),
+      Color(0xFF8B5CF6),
+      Color(0xFFEC4899),
     ];
 
-    // Merge any dynamically created child profiles
-    final defaultIds = {'child_adam', 'child_sara', 'child_omar'};
-    final customChildren = (provider?.linkedChildren ?? [])
-        .where((c) => !defaultIds.contains(c.childId))
-        .toList();
-
-    for (final c in customChildren) {
-      children.add({
-        'id': c.childId,
-        'name': c.name,
-        'age': c.birthDate != null
-            ? (DateTime.now().difference(c.birthDate!).inDays / 365).round().clamp(3, 12)
-            : 5,
-        'interest': l10n.isArabic ? 'حساب متعلّم 🌱' : 'Learner Account 🌱',
-        'color': const Color(0xFF8B5CF6),
-        'icon': Icons.face_rounded,
-        'accuracy': '85%',
-        'difficulty': c.currentDifficultyLevel,
-      });
-    }
+    final isLoading = provider?.isLoadingChildren ?? false;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -165,157 +157,212 @@ class ChildSelectionScreen extends StatelessWidget {
               ),
               const SizedBox(height: AppDimensions.spaceM),
               Expanded(
-                child: ListView.separated(
-                  physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.symmetric(vertical: AppDimensions.spaceS),
-                  itemCount: children.length,
-                  separatorBuilder: (context, index) =>
-                      const SizedBox(height: AppDimensions.spaceM),
-                  itemBuilder: (context, index) {
-                    final childData = children[index];
-                    final color = childData['color'] as Color;
-
-                    return Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: () {
-                          // Task 7: Store the selected child in application state
-                          final childId = childData['id'] as String;
-                          final existing = provider?.linkedChildren
-                              .where((c) => c.childId == childId)
-                              .firstOrNull;
-                          final selected = existing ?? ChildModel(
-                            childId: childId,
-                            parentId: provider?.currentUser?.userId ?? 'parent_default',
-                            name: childData['name'] as String,
-                            birthDate: DateTime.now().subtract(
-                              Duration(days: 365 * (childData['age'] as int)),
+                child: isLoading && resolvedChildren.isEmpty
+                    ? const Center(child: CircularProgressIndicator())
+                    : resolvedChildren.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(AppDimensions.spaceXL),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Container(
+                                    width: 84,
+                                    height: 84,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primaryBlue.withOpacity(0.1),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.child_care_rounded,
+                                      size: 46,
+                                      color: AppColors.primaryBlue,
+                                    ),
+                                  ),
+                                  const SizedBox(height: AppDimensions.spaceL),
+                                  Text(
+                                    l10n.isArabic
+                                        ? 'لا يوجد أطفال مضافين في حسابك بعد'
+                                        : 'No child profiles added to your account yet',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: AppDimensions.spaceS),
+                                  Text(
+                                    l10n.isArabic
+                                        ? 'أضف ملف طفلك الآن لحفظ تقدمه ونتائجه في حسابك.'
+                                        : 'Add your child profile now to save their learning progress to your account.',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: AppDimensions.spaceL),
+                                  ElevatedButton.icon(
+                                    onPressed: () => _showAddChildDialog(context, provider, l10n),
+                                    icon: const Icon(Icons.person_add_rounded),
+                                    label: Text(l10n.isArabic ? 'إضافة طفل جديد' : 'Add Child Profile'),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.primaryBlue,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: AppDimensions.spaceXL,
+                                        vertical: AppDimensions.spaceM,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(AppDimensions.radiusM),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                            currentDifficultyLevel: childData['difficulty'] as int,
-                            preferredLanguage: l10n.isArabic ? 'ar' : 'en',
-                            createdAt: DateTime.now(),
-                          );
-                          provider?.selectChild(selected);
+                          )
+                        : ListView.separated(
+                            physics: const BouncingScrollPhysics(),
+                            padding: const EdgeInsets.symmetric(vertical: AppDimensions.spaceS),
+                            itemCount: resolvedChildren.length,
+                            separatorBuilder: (context, index) =>
+                                const SizedBox(height: AppDimensions.spaceM),
+                            itemBuilder: (context, index) {
+                              final child = resolvedChildren[index];
+                              final color = avatarPalette[index % avatarPalette.length];
+                              final age = child.ageYears ?? 5;
+                              final isActive = provider?.selectedChild?.childId == child.childId;
+                              final levelLabel = l10n.isArabic
+                                  ? 'المستوى ${child.currentDifficultyLevel}'
+                                  : 'Level ${child.currentDifficultyLevel}';
 
-                          Navigator.pushNamed(context, AppRoutes.parentDashboard);
-                        },
-                        borderRadius: AppDimensions.cardBorderRadius,
-                        child: Container(
-                          padding: const EdgeInsets.all(AppDimensions.spaceL),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: AppDimensions.cardBorderRadius,
-                            border: Border.all(color: AppColors.borderLight, width: 1.5),
-                            boxShadow: [
-                              BoxShadow(
-                                color: color.withOpacity(0.04),
-                                blurRadius: 10,
-                                offset: const Offset(0, 3),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 62,
-                                height: 62,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: color.withOpacity(0.12),
-                                  border: Border.all(color: color, width: 2),
-                                ),
-                                child: Icon(
-                                  Icons.face_rounded,
-                                  size: 40,
-                                  color: color,
-                                ),
-                              ),
-                              const SizedBox(width: AppDimensions.spaceL),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Text(
-                                          childData['name'] as String,
-                                          style: const TextStyle(
-                                            fontSize: 22,
-                                            fontWeight: FontWeight.bold,
-                                            color: AppColors.textPrimary,
-                                          ),
-                                        ),
-                                        const SizedBox(width: AppDimensions.spaceS),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: color.withOpacity(0.12),
-                                            borderRadius: BorderRadius.circular(12),
-                                          ),
-                                          child: Text(
-                                            childData['accuracy'] as String,
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.bold,
-                                              color: color,
-                                            ),
-                                          ),
+                              return Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: () {
+                                    // Store the selected child in application state
+                                    provider?.selectChild(child);
+                                    Navigator.pushNamed(context, AppRoutes.parentDashboard);
+                                  },
+                                  borderRadius: AppDimensions.cardBorderRadius,
+                                  child: Container(
+                                    padding: const EdgeInsets.all(AppDimensions.spaceL),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: AppDimensions.cardBorderRadius,
+                                      border: Border.all(
+                                        color: isActive ? color : AppColors.borderLight,
+                                        width: isActive ? 2.5 : 1.5,
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: color.withOpacity(0.04),
+                                          blurRadius: 10,
+                                          offset: const Offset(0, 3),
                                         ),
                                       ],
                                     ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      '${l10n.text('child_age').replaceAll('{0}', (childData['age'] as int).toString())} • ${childData['interest']}',
-                                      style: const TextStyle(
-                                        fontSize: 14,
-                                        color: AppColors.textSecondary,
-                                      ),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 62,
+                                          height: 62,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: color.withOpacity(0.12),
+                                            border: Border.all(color: color, width: 2),
+                                          ),
+                                          child: Icon(
+                                            Icons.face_rounded,
+                                            size: 40,
+                                            color: color,
+                                          ),
+                                        ),
+                                        const SizedBox(width: AppDimensions.spaceL),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  Flexible(
+                                                    child: Text(
+                                                      child.name,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        fontSize: 22,
+                                                        fontWeight: FontWeight.bold,
+                                                        color: AppColors.textPrimary,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: AppDimensions.spaceS),
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 2,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: color.withOpacity(0.12),
+                                                      borderRadius: BorderRadius.circular(12),
+                                                    ),
+                                                    child: Text(
+                                                      levelLabel,
+                                                      style: TextStyle(
+                                                        fontSize: 12,
+                                                        fontWeight: FontWeight.bold,
+                                                        color: color,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                '${l10n.text('child_age').replaceAll('{0}', age.toString())} • ${child.preferredLanguage == 'ar' ? 'العربية' : 'English'}',
+                                                style: const TextStyle(
+                                                  fontSize: 14,
+                                                  color: AppColors.textSecondary,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const Icon(
+                                          Icons.arrow_forward_ios_rounded,
+                                          size: 18,
+                                          color: AppColors.textMuted,
+                                        ),
+                                      ],
                                     ),
-                                  ],
+                                  ),
                                 ),
-                              ),
-                              const Icon(
-                                Icons.arrow_forward_ios_rounded,
-                                size: 18,
-                                color: AppColors.textMuted,
-                              ),
-                            ],
+                              );
+                            },
                           ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
               ),
               const SizedBox(height: AppDimensions.spaceS),
               SizedBox(
                 width: double.infinity,
                 height: 52,
                 child: ElevatedButton.icon(
-                  onPressed: () {
-                    if (provider?.selectedChild == null && children.isNotEmpty) {
-                      final first = children.first;
-                      final selected = ChildModel(
-                        childId: first['id'] as String,
-                        parentId: provider?.currentUser?.userId ?? 'parent_default',
-                        name: first['name'] as String,
-                        birthDate: DateTime.now().subtract(
-                          Duration(days: 365 * (first['age'] as int)),
-                        ),
-                        currentDifficultyLevel: first['difficulty'] as int,
-                        preferredLanguage: l10n.isArabic ? 'ar' : 'en',
-                        createdAt: DateTime.now(),
-                      );
-                      provider?.selectChild(selected);
-                    }
-                    Navigator.pushNamed(context, AppRoutes.childHome);
-                  },
-                  icon: const Icon(Icons.play_circle_filled_rounded),
+                  onPressed: resolvedChildren.isEmpty
+                      ? () => _showAddChildDialog(context, provider, l10n)
+                      : () {
+                          if (provider?.selectedChild == null && resolvedChildren.isNotEmpty) {
+                            provider?.selectChild(resolvedChildren.first);
+                          }
+                          Navigator.pushNamed(context, AppRoutes.childHome);
+                        },
+                  icon: Icon(resolvedChildren.isEmpty
+                      ? Icons.person_add_rounded
+                      : Icons.play_circle_filled_rounded),
                   label: Text(
-                    l10n.text('btn_start_learning'),
+                    resolvedChildren.isEmpty
+                        ? (l10n.isArabic ? 'أضف طفلاً للبدء' : 'Add a Child to Start')
+                        : l10n.text('btn_start_learning'),
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                   style: ElevatedButton.styleFrom(
@@ -491,17 +538,32 @@ class ChildSelectionScreen extends StatelessWidget {
 
                     Navigator.pop(dialogContext);
 
-                    if (provider != null) {
-                      await provider.addChildProfile(
-                        name: enteredName,
-                        age: selectedAge,
-                        initialDifficulty: selectedDifficulty,
-                        preferredLanguage: isAr ? 'ar' : 'en',
-                      );
-                    }
+                    try {
+                      if (provider != null) {
+                        await provider.addChildProfile(
+                          name: enteredName,
+                          age: selectedAge,
+                          initialDifficulty: selectedDifficulty,
+                          preferredLanguage: isAr ? 'ar' : 'en',
+                        );
+                      }
 
-                    if (context.mounted) {
-                      Navigator.pushNamed(context, AppRoutes.childHome);
+                      if (context.mounted) {
+                        Navigator.pushNamed(context, AppRoutes.childHome);
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            backgroundColor: const Color(0xFFDC2626),
+                            content: Text(
+                              isAr
+                                  ? 'تعذر حفظ بيانات الطفل في قاعدة البيانات: $e'
+                                  : 'Failed to save child profile to database: $e',
+                            ),
+                          ),
+                        );
+                      }
                     }
                   },
                   icon: const Icon(Icons.check_rounded, size: 18),
